@@ -353,9 +353,12 @@
         snapshot.active === false && ((snapshot.outcome === 'NORMAL' && canonicalResult) || prepared || preparationStopped || executionNotStarted)) {
       const link = document.getElementById('workflow-result');
       link.hidden = false; link.querySelector('a').href = snapshot.result_url;
+      clearInterval(pollTimer);
       location.replace(snapshot.result_url);
     }
     polling = false;
   }
-  poll(); setInterval(poll, 5000); setInterval(render, 1000);
+  const pollTimer = setInterval(poll, 5000);
+  poll();
+  setInterval(render, 1000);
 })();
