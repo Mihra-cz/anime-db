@@ -18,11 +18,9 @@ Důraz je na CZ/SK titulky a hardsuby, audio/subtitle kontrolu, rozlišení vari
 a duplicit a bezpečná ručně potvrzovaná rozhodnutí nad produkční knihovnou.
 Logická identita, parserová evidence a skutečné soubory zůstávají oddělené.
 
-Dlouhodobý cíl zahrnuje kontrolu úplnosti a chybějících dílů, řízenou reorganizaci
-fyzických médií a bezpečný import neuspořádaných souborů. Tyto budoucí možnosti
-mají vycházet z ověřeného katalogu, plánu a explicitního potvrzení, nikoli
-z automatického přepisování produkční knihovny. Jejich rozsah a pořadí stanoví
-[ROADMAP](ROADMAP.md); nejsou tím prohlášeny za současné funkce.
+Řízená reorganizace fyzické knihovny proběhla jednorázově v produkční V6.
+Další plánované etapy zahrnují úplnost knihovny a ručně řízený import.
+Jejich rozsah a pořadí stanoví [ROADMAP](ROADMAP.md).
 
 AnimeDB nemá znovu implementovat celý Jellyfin. Zachovává roli katalogu
 a správce knihovny; dlouhodobý integrační směr počítá s Jellyfinem pro přehrávání
@@ -52,30 +50,23 @@ nejsou součástí aplikačního kontraktu a nejsou zde vydávány za ověřené
 
 ## Aktuální rozsah a baseline
 
-Historický auditovaný baseline Pre-V6: `05984ff` — Respect confirmed supplementary
-placement.
-Aktuální fáze: **V6 – Probíhá: příprava bezpečné reorganizace**.
-V1–V5 jsou hotové a Pre-V6 gate je uzavřený (PASS). Fyzická reorganizace NAS
-zatím nezačala a běžná aplikace rename/move na NAS neprovádí.
-Podrobný vývojový plán a zbývající kroky jsou výhradně v [ROADMAP.md](ROADMAP.md).
+Historický auditovaný baseline Pre-V6 je `05984ff` (Respect confirmed
+supplementary placement). V1–V5 a Pre-V6 gate jsou uzavřené.
 
-Datovaný provozní stav k 2026-11-09, read-only ověřený a mění ho každé nasazení:
-AnimeDB na Nexusu běží z releasu `e53e736` z 8. 11. 2026 se službami `app` a `edge`,
-schema v9 a NAS připojeným read-only. Na GitHubu je novější Archive Review
-`3d145ee` a dokumentační commit `089dcd4`; Archive Review zatím nasazené není.
-Fyzická reorganizace NAS neproběhla. Skutečnou konfiguraci popisuje
-[architektura instalace](../deploy/nexus/docs/ARCHITECTURE.md).
+**V6 PRODUCTION CLOSED — 22. 11. 2026.** Produkční E7/E7H doběhl do NORMAL.
+Na Nexusu běží release `e8b0a9b` s webovým hotfixem, původním aplikačním
+image pod novým tagem, připnutým Nginxem 1.30.6 a SQLite v9 na lokálním NVMe.
+AnimeDB čte NAS přes RO bind. Dočasný RW mount je odpojený a koordinátor
+zůstává odstavený. Výsledek, nasazení a ověřená měření uvádí
+[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md). Reorganizační worker
+patří ke schválenému administrativnímu workflow, běžná aplikace nadále
+používá RO média.
 
-Současné zaměření V6:
+Následující V6.5 je plánovaná a její rozsah je v [ROADMAP](ROADMAP.md).
+Výchozí kontext uvádí [předávací dokument V6.5](V6_5_HANDOFF.md).
 
-- canonical naming kontrakt — schválená pravidla jsou
-  v [V6_NAMING_CONTRACT.md](V6_NAMING_CONTRACT.md);
-- Naming Review a Physical Layout Review jsou implementované a produkční
-  ruční průchod je uzavřený;
-- oddělení logické title identity od locatoru jako příprava shared Season
-  containers;
-- backend reorganizace a webová příprava (preview, manifest, schválení) jsou
-  implementované, produkční execution na NAS zůstává další prací.
+Historický provozní stav k 9. 11. 2026 zachycuje
+[datovaný stav architektury](../deploy/nexus/docs/ARCHITECTURE.md).
 
 ### Pre-V6 closure checkpoint
 
@@ -309,9 +300,10 @@ neklasifikovaného obsahu; auxiliary v root Extras se skutečným subtree; root 
 zůstává KEEP. confirmed_no_match je subtitle present/video missing,
 nikoli quarantine. D06 safe continuation používá jen přesně doloženou ručně
 confirmed series; nejistota zachová original subtitle přímo v rootu.
-Tento foundation checkpoint ponechával P2C/execution pending; jejich navazující
-implementaci popisují další sekce. Produkční NAS cleanup není autorizován,
-purge action a uživatelské Completeness UI (V6.5) zůstávají pending.
+Tento foundation checkpoint ponechával P2C, execution i schválení NAS cleanupu
+otevřené. Navazující implementaci popisují další sekce a skutečný E7H běh
+[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md). Purge a uživatelské
+Completeness UI (V6.5) zůstávají otevřené.
 
 ### Webový náhled a schvalování reorganizace
 
@@ -402,15 +394,16 @@ review i celé E7/E7H, návrat aplikace ji neuvolňuje. Automatický režim a je
 hooky zůstávají výchozí. Samostatná lhůta čekání neposouvá timestampy ani
 900sekundovou platnost proposal po publikaci. Detaily určuje webový runbook.
 
-Koordinátor zatím není produkčně aktivovaný; jednorázové kroky,
-trusted snapshot/writer integrace a oddělení oprávnění popisuje
-[instalační runbook](../deploy/nexus/docs/V6_COORDINATOR.md). Statické capability příznaky jsou pouze povolení; host čte aktuální
+Koordinátor je nainstalovaný a byl použit při produkční V6 v režimu
+`manual_one_shot`. Pro běžný provoz je zastavený. Oddělení oprávnění,
+snapshot a writer integrace popisuje
+[runbook koordinátoru](../deploy/nexus/docs/V6_COORDINATOR.md). Statické capability příznaky jsou pouze povolení; host čte aktuální
 RuntimeEvidence s vazbou na mount session a podle režimu skutečné writer hooky
 nebo výslovnou ruční provozní evidenci. Privilegovaný
 Compose používá schválené root-owned kopie týchž tří vstupů, zatímco src/releases
 zůstávají uživatelské. Tento kontrakt sám nedokládá produkční E7 ani konkrétní
-ACL či CIFS capability; readiness vychází z aktuálních provozních dokladů. Schema ani doménová
-pravidla se nemění. Verze a closure podmínky určuje [ROADMAP](ROADMAP.md).
+ACL či CIFS capability. Produkční stav dokládá konkrétní
+[ověřený běh V6](V6_PRODUCTION_CLOSURE_2026-11-22.md). Verze a scope určuje [ROADMAP](ROADMAP.md).
 
 [Container locator projection](../app/target_planner.py) zachovává single-leaf
 locator a pro řízený CM/Promo fan-out `extras_promo` jednoho ownera vrací explicitní
@@ -655,9 +648,11 @@ sám filesystem/DB state transitions nevykonává.
 
 E2A má [izolovanou scratch filesystem primitive](V6_EXECUTION_MANIFEST.md#e2a-izolovaná-filesystem-rename-primitive)
 pro jednotlivé sealed MOVE/QUARANTINE: Linux no-overwrite rename, descriptor/mount
-checks, file/directory fsync a STOP/reconciliation při nejistotě. Existující
-library root nelze pro operace otevřít; produkční mount capability a RPi5/ARM64
-zůstávají neověřené.
+checks, file/directory fsync a STOP/reconciliation při nejistotě. Izolované
+API E2A neotevíralo existující knihovnu. Při vývoji E2A chybělo ověření
+produkčního mountu i ARM64 na Raspberry Pi 5. Schopnost CIFS rename
+a běh na ARM64 ověřila až produkční reorganizace 22. 11. 2026.
+[Produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md) popisuje pozdější ověření.
 
 [E2B](V6_EXECUTION_MANIFEST.md#e2b-scratch-only-koordinace-jedné-action) koordinuje
 pouze jednu action v novém scratch rootu a novém journalu: durable PENDING,
@@ -748,17 +743,17 @@ binding používá shared writer leases a exclusive maintenance flock na jednom
 hostiteli. Zapojuje SQLAlchemy transakce, mutující web requesty, scanner,
 startup/veřejné migrace a artwork writer; chrání skutečný commit/rollback.
 Read-only session lze při výluce používat s vynuceným SQLite `query_only`.
-Výchozí produkční konfigurace ji neaktivuje a chráněné jsou pouze deklarované
-spolupracující writery. Raw DBAPI, nezapojené CLI, jiné enginy, externí NAS
-klienty a privilegované zásahy výluka globálně nevylučuje; globální produkční
-writer exclusion není implementovaná a zůstává produkční blokující podmínkou.
+Lokální výluka platí pro deklarované spolupracující writery. Pro produkční
+běh `manual_one_shot` ji doplnilo odstavení aplikace a ruční výluka
+Windows a dalších writerů potvrzená správcem. Samotný lokální flock
+nepokrývá Raw DBAPI, nezapojené CLI, externí NAS klienty ani privilegované zásahy.
 Uvolnění locku po pádu nedokládá bezpečný stav ani nepovoluje recovery/resume.
 Nevzniká produkční execution authority.
 
 Dokončené E1–E6B foundations platí pouze pro povolený izolovaný rozsah.
-Scratch testy nejsou důkazem produkční capability: ARM64/RPi5 není provozně
-ověřené, NAS filesystem rename capability ani power-loss durability produkčního
-úložiště nejsou potvrzené. Izolovaný E7 owner lze nově alokovat také mimo `/tmp`
+Scratch testy dokládají izolované chování. Ověření ARM64/RPi5 a skutečného
+CIFS při konkrétním provozním běhu je v [produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
+Odolnost produkčního úložiště vůči výpadku napájení tím ověřena nebyla. Izolovaný E7 owner lze nově alokovat také mimo `/tmp`
 v existujícím soukromém lokálním adresáři mimo repozitář. Používá stejné nové
 `v6-e2a-*` roots; API nepřebírá existující knihovnu.
 `ScratchManifestExecution.create(media_parent, database_parent=state_parent)`
@@ -813,11 +808,13 @@ cleanup evidence. NORMAL ověřuje historické pins vůči execution bindingu
 a současný RO mount vůči stejnému server/share/podstromu, nikoli shodu živého
 dev/inode dvou nezávislých pohledů.
 
-Běžná aplikace je na Nexusu nasazená. Před produkčním během zbývá aktuální
-read-only inventura, doložení serverových ACL a výluky všech writerů, příprava
-a capability RW mountu workeru a aktuální backup/snapshot. Lokální testy tyto
-podmínky nenahrazují. Automatické resume, rollback a crash recovery
-nejsou implementované. **NOT AUTHORIZED FOR NAS EXECUTION.**
+Produkční běh E7/E7H na Nexusu byl schválen a dokončen 22. 11. 2026.
+[Produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md) uvádí výsledek,
+ruční výluku, snapshot a návrat do RO. Každý další produkční běh
+vyžaduje samostatné schválení, aktuální read-only inventuru, doložená
+oprávnění a výluku writerů, ověřený RW mount a aktuální backup/snapshot.
+Automatické resume, obecný produkční rollback a crash recovery nejsou
+implementované.
 
 Otevřené INFO-1 (možný fd leak při selhání `os.fdopen` po `os.dup` v E1)
 a INFO-2 (možné zavření recyklovaného čísla fd v jednom regresním testu)
@@ -912,8 +909,9 @@ zůstává beze změny. Existing membership/explicit selectors zachovávají own
 nový soubor `... - S02P02E03.mkv` při ambiguous locatoru zůstává unresolved/review.
 Naming/Layout choices zůstávají owner-ID based a čistá změna locatoru nemění
 jejich basis. Read-only Target Planner D01–D06 foundation je implementovaný;
-navazující execution foundations popisují sekce výše. Produkční fyzická
-reorganizace není autorizována; purge a Completeness UI (V6.5) jsou pending.
+navazující execution foundations popisují sekce výše. Schválený produkční
+běh je uzavřený a doložený v [closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
+Purge a Completeness UI (V6.5) zůstávají otevřené.
 
 Produkční DB po rollout: size `7213056`, mtime_ns `1791062165382571032`,
 SHA-256 `907ca68f2fbac1b1fb61413c0c8128a719afbe9a3cfc6f898d0d3295aa6107de`.

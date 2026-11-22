@@ -4,11 +4,13 @@ AnimeDB je katalog anime knihovny s běžným read-only přístupem k NAS. Rekur
 
 ## Dokumentace
 
+- [Produkční uzavření V6](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md) — výsledek reorganizace, návrat do RO provozu a ověření hotfixu.
+- [Předání V6.5](docs/V6_5_HANDOFF.md) — plánovaná etapa, provozní kontext a úvodní zpráva pro nový chat.
 - [PROJECT_STATUS](docs/PROJECT_STATUS.md) — aktuální stav, hlavní cíl, technologie a současné fungování AnimeDB.
 - [ROADMAP](docs/ROADMAP.md) — vývojový plán V1–V10, aktuální progress a podmínky uzavření/zahájení verzí.
 - [HISTORY](docs/HISTORY.md) — technická historie významných milníků.
 - [V6_NAMING_CONTRACT](docs/V6_NAMING_CONTRACT.md) — schválená pravidla fyzických názvů a struktury pro V6.
-- [V6 produkční vstup](docs/V6_PRODUCTION_REORGANIZATION.md) — existující knihovna/SQLite, izolovaný RW worker, chráněné IMPORT/Duplicates, E7H a návrat do RO provozu; před provozním použitím vyžaduje Nexus ověření a schválení.
+- [V6 produkční vstup](docs/V6_PRODUCTION_REORGANIZATION.md) — existující knihovna/SQLite, izolovaný RW worker, chráněné IMPORT/Duplicates, E7H a návrat do RO provozu. Každé další použití vyžaduje vlastní ověření a schválení.
 - [V6 webové schválení](docs/V6_WEB_APPROVAL.md) — příprava manifestu, schválení, explicitní webový start E7, E7H rozhodnutí v Nginxu a výsledný report po NORMAL.
 
 ## Spuštění bez Dockeru
@@ -95,8 +97,8 @@ ANIMEDB_LOCAL_TEST_PARENT=/absolutni/lokalni/v6-testy \
 Test vytvoří novou knihovnu a SQLite, provede SOURCE → TARGET → SQLite → NORMAL,
 restart a běžný scan. Unikátní testovací adresář s evidencí ponechá k inspekci.
 Vyžaduje původní lokální mount/preflight podmínky; bez proměnné se vynechá.
-[Současný kontrakt a omezení](docs/PROJECT_STATUS.md) nadále vylučují autorizaci
-produkční NAS execution. Existující knihovnu test nepřebírá.
+Lokální test pracuje se samostatnou syntetickou knihovnou.
+Doklad skutečného produkčního běhu uvádí [uzavření V6](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
 Oddělené umístění SQLite/evidence a knihovny ověřuje
 `tests/test_v6_split_storage.py`. S `ANIMEDB_SPLIT_TEST_PARENT` nastaveným na
@@ -209,8 +211,9 @@ warning acknowledgements; bez approved envelope zůstávají blockerem.
 Tyto dva commands nepřesouvají ani nepřejmenovávají soubory, nevytvářejí library
 directories, snapshot nebo backup a nespouštějí scanner. Samostatný
 [administrativní E7 vstup](docs/V6_PRODUCTION_REORGANIZATION.md) navíc vyžaduje
-execution approval a výluku; skutečná NAS execution dosud není autorizovaná.
-Completeness UI (V6.5) zůstává pending.
+samostatné schválení každého běhu a provozní výluku. Schválený běh 22. 11. 2026
+je doložený v [produkčním uzavření V6](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md).
+Completeness UI (V6.5) zůstává plánované.
 
 ## Chování skenu
 

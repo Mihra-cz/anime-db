@@ -25,8 +25,8 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V3 | Hotovo | Překlady a ruční validace |
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
-| V6 | Probíhá | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | Plánováno / neimplementováno | Completeness UI, postupný SHA-256 katalog všech evidovaných videí, optimalizace a odložené úkoly |
+| V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
+| V6.5 | Plánováno / neimplementováno | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -175,13 +175,17 @@ Platí `člověk > automatika; nejistota → Review`.
 
 ## V6 – Řízená reorganizace knihovny na NAS
 
-Stav: **Probíhá** (od uzavření Pre-V6 gate 2026-09-27).
+Stav **V6 PRODUCTION CLOSED** (22. 11. 2026). Produkční E7 má 5 917
+dokončených akcí, E7H 279 ověřených odstranění prázdných adresářů a
+produkční guard je NORMAL. Uzavření zahrnuje ověření SQLite, návrat do RO
+provozu a nasazení webového hotfixu. Podrobnosti a důkazy uvádí
+[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
 V6 řeší jednorázovou reorganizaci existující knihovny a technické ověření
 jejího výsledku. Není průběžným importem nových souborů. Bezpečné komponenty
 V6 lze později znovu použít ve V7; samo o sobě to nepovoluje nový provozní běh.
 
-Aktuální fáze: Naming (61 choices, actionable 0) a Physical Layout Review
+Historické implementační milníky této etapy. Naming (61 choices, actionable 0) a Physical Layout Review
 (32 choices, actionable 0, basis mismatch 0) jsou uzavřené. P1A/P1B jsou committed
 a produkční rollout v8→v9 je dokončený; shared Season persistence je podporovaná.
 P2B pure canonical parser core je implementovaný. Read-only Target Planner
@@ -223,13 +227,11 @@ Explicitní produkční vstup nyní používá stejné E7 nad existující SQLit
 fresh preflight, runtime/E6B výluku a schválený E7H cleanup před NORMAL.
 Chrání IMPORT/Duplicates a podporuje oddělený RW worker a RO běžnou aplikaci;
 podrobnosti jsou v [provozním kontraktu](V6_PRODUCTION_REORGANIZATION.md).
-Capability RW workeru na skutečném mountu a produkční execution zůstávají
-neověřené. Automatické resume, obecný/produkční a automatický rollback
-ani crash recovery nejsou implementované.
-P2C authoritative context resolution a inkrementální scanner routing jsou
-odložené; první omezený řez P2C je implementovaný. Fyzický rename
-ani move na NAS zatím nezačal a aplikace je neprovádí. Schválená naming pravidla jsou
-v [V6_NAMING_CONTRACT](V6_NAMING_CONTRACT.md).
+Konkrétní RW mount a produkční execution byly ověřeny pro běh 22. 11. 2026.
+Automatické resume, obecný produkční rollback a crash recovery zůstávají
+mimo implementovaný rozsah. P2C authoritative context resolution a
+inkrementální scanner routing mají první omezený řez, zbytek je odložený.
+Schválená naming pravidla uvádí [V6_NAMING_CONTRACT](V6_NAMING_CONTRACT.md).
 
 ### Vývoj a fyzické provedení k 2026-11-10
 
@@ -249,6 +251,9 @@ Selektivní hash několika relevantních ZIP archivů ve V6 není SHA-256 katalo
 ten patří do V6.5.
 
 ### V6.3 – Oddělení logical owner identity od fyzické cesty
+
+Tato část zachycuje vývojové checkpointy a jejich tehdejší gates před
+produkčním během. Výsledek živého běhu je v [produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
 - P1A je committed: runtime/rebuild/grouping/scanner internals
   rozlišují title owner ID, planned owner handle a locator; ambiguity zůstává review.
@@ -309,10 +314,10 @@ ten patří do V6.5.
   Post-completion selhání vyžaduje reconciliation se zachováním původní silnější
   klasifikace; jiná pozdní chyba má fázi P2C_COMPLETION. Pre-execution odmítnutí
   zůstává oddělené; žádný retry, rollback ani resume nevzniká.
-  Obecný durable completion ingress, crash recovery, post-cleanup admission,
-  úplný canonical ingress a produkční executor nadále nejsou implementované.
-  NAS execution není autorizovaná; tento řez neopravňuje ordinary write-capable
-  rescan canonical stromu.
+  Tento scratch řez nepokrýval obecný durable completion ingress, crash recovery,
+  post-cleanup admission, úplný canonical ingress ani produkční executor.
+  Nedával oprávnění k NAS execution ani k ordinary write-capable rescan
+  canonical stromu.
   Scratch-only R3 přidává persistentní scanner STOP před první E7 filesystem
   operací, nezávislý na PID/flocku; ordinary přímý i webový scan a startup
   kontrolují známou execution evidenci. Marker zůstává i po R2 úspěchu, bez
@@ -324,7 +329,8 @@ ten patří do V6.5.
   První scratch-only řez P2C-R3 prošel nezávislým review a F1 closure review.
   Durable execution guard chrání ordinary scanner a startup při známé nedokončené
   execution. Obecné reconciliation, produkční integrace a ostatní otevřené hranice
-  P2C zůstávají nedokončené. Produkční NAS execution není autorizovaná.
+  P2C zůstávají nedokončené. Tento scratch checkpoint nedával oprávnění
+  k produkční NAS execution.
   Funkční scratch přechod používá původní `resume_scanning=True` a explicitní
   `complete_reorganization(engine, root)`: pod E6B ověří COMPLETE historii,
   committed locators a původní DB/FS projekci a připojí NORMAL ke stejnému guardu.
@@ -339,8 +345,8 @@ ten patří do V6.5.
   přidání, technickou aktualizaci, výměnu na známé cestě a standardně potvrzené
   odstranění. Známou hierarchy identitu chrání aktuální DB, historický manifest
   není trvalý seznam neměnných souborů. Toto neuzavírá celé P2C ani production gate.
-  Production crash window a napojení všech skutečných writerů na durable
-  admission/storage zůstávají readiness blocker. Production readiness se netvrdí.
+  V tomto checkpointu bránily produkční připravenosti neřešené crash window
+  a napojení skutečných writerů na durable admission/storage.
 - [Immutable execution manifest a read-only preflight](V6_EXECUTION_MANIFEST.md)
   zachycují jeden fresh plán, exact warning acknowledgements, locator-only
   patches a carried duplicate evidence. Versioned canonical payload má stabilní
@@ -404,16 +410,17 @@ identity. R1/R2 jsou úplné projekce z ověřeného R0 a sealed locator patches
 finální expected_post_hash se vyžaduje až u R2. Selhání B nevrací dokončenou A.
 Veřejná jednoakční API ani E4A/E5B recovery rozsah se nerozšiřují.
 
-V6 zůstává **Probíhá**. Produkční vstup rozšiřuje současné E7 a E6B; nevzniká
-druhý executor ani recovery framework. Vyžaduje schválení a doložení všech
-externích výluk, aktuálního deploymentu a ochranných kopií. Skutečná NAS physical
-execution, automatické resume, obecný/produkční a automatický rollback ani crash
-recovery nejsou ověřené či implementované podle svého scope.
-Scratch testy nejsou důkazem produkční capability: ARM64/RPi5 není provozně
-ověřené, NAS filesystem rename capability není ověřená a power-loss durability
-produkčního úložiště není potvrzená. Scratch limit 8 MiB není produkční limit;
-opakované plné hashování velkých videí vyžaduje samostatné výkonnostní posouzení.
-**NOT AUTHORIZED FOR NAS EXECUTION.**
+**V6 je produkčně uzavřená.** Běh 22. 11. 2026 ověřil ARM64 na Raspberry Pi 5
+(Nexus), schopnost CIFS rename na použitém sdílení a provedení E7/E7H na skutečné
+knihovně Synology. Produkční vstup používá původní E7 a E6B. Výsledek schváleného
+běhu, výluku a návrat do RO dokládá
+[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
+
+Výše uvedené scratch testy pokrývaly izolované základy. Tehdejší scratch limit
+8 MiB neměl platnost pro produkci a opakované plné hashování velkých videí
+vyžaduje samostatné výkonnostní posouzení. Automatické resume, obecný produkční
+rollback a crash recovery nejsou implementované. Odolnost vůči skutečnému
+výpadku napájení nebyla v produkci testována.
 
 INFO-1 (možný fd leak při selhání `os.fdopen` po `os.dup` v E1) a INFO-2
 (možné zavření recyklovaného čísla fd v jednom regresním testu) zůstávají
@@ -480,43 +487,118 @@ move journal ani webový RW mount. CLI zůstává diagnostickou alternativou.
 
 Vedle izolovaných testů prošel skutečný `manual_one_shot` v existujícím M8 V2
 LABu s `approved_root`, Docker workery a CIFS: [M11 PASS](V6_M11_MANUAL_LAB_REVALIDATION.md).
-Snapshot a Windows výluka byly výslovně simulované LAB assertions; nejde o
-důkaz Synology snapshotu. Produkční použití nadále vyžaduje samostatně schválené
-[nasazení koordinátoru](../deploy/nexus/docs/V6_COORDINATOR.md), aktuální
-RO/RW mount-bound evidence a ochranné kroky podle zvoleného režimu.
-Není to closure V6 ani povolení k fyzickému provedení. Dosavadní RO přístup
-se zachovává a nové Synology účty se nevytvářejí.
+Snapshot a Windows výluka v M11 byly simulované. Produkční výsledek skutečného
+ručně řízeného běhu a obnovy RO je doložen v [closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
+Případný další samostatně schválený běh vyžaduje aktuální RO/RW evidence
+a ochranné kroky z [runbooku koordinátoru](../deploy/nexus/docs/V6_COORDINATOR.md).
 
-Technické ověření dokončené reorganizace zůstává closure podmínkou V6:
-porovnání skutečných cest a SQLite locatorů se schváleným plánem, zachování
-identit, kompatibility titulků, chráněných IMPORT/Duplicates/systémových složek,
-vyúčtování operací a bezpečný návrat do RO/běžného provozu. Chybějící soubor,
-kolize nebo neúplná evidence musí zůstat viditelným problémem.
+Závěrečná produkční kontrola doložila všech 5 917 operací a jejich identity
+v rozsahu manifestu, 9 211 změněných polí cest v SQLite, přesnou množinu 279
+odstraněných adresářů a návrat do RO provozu. E7 ověřil uložené vazby titulků
+jako součást porovnání aplikačních tabulek s projekcí schválených změn cest.
+E7H ověřil schválená odstranění a pravidla ochrany `IMPORT`, `Duplicates`
+a systémových adresářů. Samostatný obsahový audit titulků a obsahu chráněných
+podstromů zůstává nedoložený v dostupných closure podkladech. Konkrétní
+doklady a hranice uvádí
+[rozsah technického ověření](V6_PRODUCTION_CLOSURE_2026-11-22.md#rozsah-technického-ověření).
 
-## V6.5 – Completeness UI, SHA-256 katalog a odložené úkoly
+## V6.5 – Údržba, UX, výkon a práce s katalogem
 
-Stav: **Plánováno, dosud neimplementováno.** Samostatná etapa po V6;
-její UI není podmínkou uzavření V6.
+Stav **plánováno, dosud neimplementováno**. Níže je verzovaný backlog V6.5.
+Pořadí a rozsah prvního řezu se schválí před implementací. Návaznosti a
+pravidla spolupráce shrnuje [předávací dokument](V6_5_HANDOFF.md).
 
-- Uživatelská stránka Completeness: konkrétní chybějící standardní epizody,
-  nerozpoznané identity a konflikty lokálního/providerového scope. Vychází
-  z potvrzených metadat a logical identities, nikoli počtu fyzických souborů.
-- Varianty, complete Media Parts a confirmed duplicate secondary nezvyšují
-  počet logických epizod. Absence supplementary obsahu není chybějící běžný
-  díl; „bez CZ/SK“ je chybějící překlad, nikoli epizoda. Chybějící běžný díl
-  a nevysvětlená kolize standardní identity jsou závažné; nejistota → Review.
-- Postupně budovaný perzistentní SHA-256 katalog všech evidovaných videí.
-  Konkrétní schema, průběžné doplňování a ověřování platnosti hashů vyžadují
-  návrh této etapy; webový náhled V6 nevyžaduje hashování MKV a žádný hash
-  katalog nyní nezavádí. Dokončení katalogu všech videí není jednorázovou
-  podmínkou closure V6; nemění to identity a hash kontroly konkrétních E7 operací.
-- Optimalizace, konsolidace testů a další odložené úkoly s rozsahem určeným
-  před implementací. Odklad neruší bezpečnostní a technické closure podmínky V6.
+### V6.5-A – Údržba a aktualizace
 
-Historické podklady (například subtitle bez video targetu a vyšší providerový
-počet epizod) zůstávají v [PROJECT_STATUS](PROJECT_STATUS.md#pre-v6-closure-checkpoint).
-Nejde o nově ověřený dnešní backlog. Procenta úplnosti a CZ/SK zůstávají směrem
-k revizi; současný metadata completion není úplnost knihovny.
+Vysoká priorita. Revidovat všechny relevantní Python závislosti AnimeDB,
+zejména FastAPI a Pydantic. Při sestavení kandidáta hotfixu se změnily
+FastAPI 0.163.1 → 0.165.0, Pydantic 2.14.3 → 2.14.4, pydantic-core
+2.50.4 → 2.50.5, PyYAML 6.0.3 → 6.0.4, certifi 2026.10.23 → 2026.11.20
+a annotated-doc 0.0.6 → 0.0.7. Jde o zjištěné rozdíly, cílové verze určí
+aktualizační etapa. Navrhnout reprodukovatelné verzování, například vhodný
+lockfile, a podle potřeby aktualizovat Docker/build komponenty AnimeDB.
+
+Nginx 1.30.6 nahradit opravenou Stable verzí v oficiálním ARM64 Alpine image
+s novým připnutým digestem. Zachovat HTTP/1.1, approved V2 a předchozí image
+pro návrat. Ověřit ARM64, cílené regrese, web, koordinátor a autostart před
+samostatně schváleným nasazením. Aktualizace Debianu, DSM či NexusSTAT mají
+vlastní rozsah.
+
+### V6.5-B – Zjednodušení webového ovládání reorganizace
+
+Vysoká priorita. Jméno správce zadat jednou a předat do potvrzení snapshotu,
+Warning Review, schválení, E7, E7H, journalu a reportu. Zobrazit pokyn
+„Vytvoř a uzamkni snapshot Anime.“ s tlačítkem „Vytvořil jsem“. Ruční
+potvrzení evidovat podle skutečného původu. Automatické potvrzení DSM
+vyžaduje skutečnou kontrolu DSM.
+
+Odstranit ruční opisování ID a času snapshotu, SHA-256 a opakovaných
+identifikátorů. Sloučit čtyři checkboxy provozní výluky a další opakovaná
+potvrzení téže skutečnosti. WARNING zobrazit přehledně a již vyřešené
+upozornění znovu nepotvrzovat. Jedno závěrečné tlačítko „Schválit a spustit
+reorganizaci“ a v E7H „Odstranit všechny způsobilé prázdné adresáře“.
+Uvnitř zachovat vazbu na manifest, ověření SHA, zálohu SQLite, skutečný DSM
+snapshot, journal E7/E7H a STOP při skutečné chybě.
+
+### V6.5-C – Výkon a vícejádrový provoz
+
+Vysoká priorita. Naměřená odezva katalogu po reorganizaci byla přibližně
+5,7–6 s. V některých provozních okamžicích odpovídalo celkové zatížení
+hostitele zhruba jednomu ze čtyř jader Pi 5. Nejprve měřit využití po jádrech,
+profilovat katalog a oddělit práci omezenou CPU od čekání na I/O. Omezit
+opakované výpočty a optimalizovat SQLite dotazy. Paralelizaci scanneru,
+metadata úloh a případných SHA-256 výpočtů posoudit měřením při 1/2/4
+workerech. Zachovat rezervu pro systém a NexusSTAT. Paralelní E7 executory
+mají smysl až při prokázaném přínosu a zachování sekvenční autority journalu.
+
+### V6.5-D – Completeness UI
+
+Zachovat [schválený směr Completeness a Release Trackingu](#schválený-směr--completeness-v65--release-tracking-v75).
+Z potvrzených metadat a logické hierarchie zobrazit očekávané a dostupné
+počty, konkrétní chybějící standardní epizody, nekompletní Season/Part,
+konflikty rozsahu a nerozpoznané identity. Zobrazit CZ/SK dostupnost odděleně
+od faktické absence epizody. Varianty, úplné Media Parts a potvrzené
+secondary duplicity nenavyšují počet logických epizod. Chybějící bonus se
+nevydává za chybějící standardní díl. Chybějící běžný díl a nevysvětlená kolize
+standardní identity jsou závažné. Zachovat přednost ruční autority a řešit
+nejistotu v Review. Pokročilé provider relations a pokračování zůstávají ve V7.5.
+
+### V6.5-E – CSV export katalogu
+
+Jeden read-only export „Exportovat katalog do CSV“ z lokální SQLite.
+Jeden řádek na logickou Season/Part, Film, OVA, Specials nebo samostatnou
+skupinu bonusů. Uvést anime a název podle volby Romaji/EN, typ, Season/Part,
+dostupný a známý očekávaný počet logických epizod, počet bonusů, stav
+externích CZ/SK titulků a pokrytí, skutečné interní subtitle languages,
+hardsub a stav completeness. Stavy Mám / Sháním / Neexistují patří pouze
+externím titulkům. Varianty se znovu nezapočítávají. UTF-8 pro Excel a
+LibreOffice, bez interních NAS cest a technických DB identifikátorů.
+
+### V6.5-F – Postupný SHA-256 katalog
+
+Perzistentně a po částech počítat SHA-256 všech evidovaných videí, s ověřením
+platnosti po změně souboru a omezenou zátěží NAS a Pi. Při startu se
+nehashuje celá knihovna. Datový model, plán a obnovu průběhu navrhnout před
+implementací. V7 může porovnávat novou dávku s platnými uloženými výsledky.
+Hash katalog je samostatný úkol vedle kontrol identity a hashů E7.
+
+### V6.5-G – Konsolidace testů
+
+Sloučit nadbytečné scénáře podle pokrytého chování. Zachovat cílené regrese
+uložené hierarchie, subtitle facts, Completeness, SQLite a provozní hranice
+E7/E7H. Rozsah určit při implementaci podle existujících testů.
+
+### V6.5-H – Ostatní odložené položky
+
+Zachovat vybrané optimalizace UI a odložené položky podle skutečného provozu.
+P2C, canonical scanner routing, parser pro další tvary a gramatika Other
+zůstávají vedené v [V6.3](#v63--oddělení-logical-owner-identity-od-fyzické-cesty).
+Fyzický purge je nadále samostatně neschválený. Datované nálezy o externích
+titulcích, providerových počtech a dalších kvalitativních případech zůstávají
+v [checkpointu Pre-V6](PROJECT_STATUS.md#pre-v6-closure-checkpoint).
+Jde o historické podklady a před převzetím do práce se ověří aktuálnost.
+Procenta úplnosti a CZ/SK jsou směrem k revizi. Stávající metadata completion
+workflow a budoucí úplnost knihovny mají oddělený význam.
 
 ## V7 – Bezpečný import a deduplikace
 
