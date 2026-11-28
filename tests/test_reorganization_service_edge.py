@@ -23,7 +23,7 @@ from test_reorganization_coordinator import setup as coordinator_setup, proposal
 
 pytestmark = pytest.mark.skipif(os.getenv('ANIMEDB_TEST_SERVICE_EDGE') != '1', reason='explicit local Docker/browser opt-in')
 ASSETS = Path(__file__).resolve().parents[1] / 'deploy/nexus/service-edge'
-IMAGE = 'nginx:stable-alpine@sha256:583b7f2fce1cdb8da5ad5c39ebd3c33b98b87d493190e548bdee1fa8c619c311'
+IMAGE = 'nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3'
 
 
 def docker(*args):

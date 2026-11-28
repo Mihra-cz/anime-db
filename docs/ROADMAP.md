@@ -504,9 +504,8 @@ doklady a hranice uvádí
 
 ## V6.5 – Údržba, UX, výkon a práce s katalogem
 
-Stav **plánováno, dosud neimplementováno**. Níže je verzovaný backlog V6.5.
-Pořadí a rozsah prvního řezu se schválí před implementací. Návaznosti a
-pravidla spolupráce shrnuje [předávací dokument](V6_5_HANDOFF.md).
+Stav **plánováno**. Rozsah prvního řezu V6.5-A1 je schválený. Návaznosti
+a pravidla spolupráce shrnuje [předávací dokument](V6_5_HANDOFF.md).
 
 ### V6.5-A – Údržba a aktualizace
 
@@ -516,13 +515,22 @@ FastAPI 0.163.1 → 0.165.0, Pydantic 2.14.3 → 2.14.4, pydantic-core
 2.50.4 → 2.50.5, PyYAML 6.0.3 → 6.0.4, certifi 2026.10.23 → 2026.11.20
 a annotated-doc 0.0.6 → 0.0.7. Jde o zjištěné rozdíly, cílové verze určí
 aktualizační etapa. Navrhnout reprodukovatelné verzování, například vhodný
-lockfile, a podle potřeby aktualizovat Docker/build komponenty AnimeDB.
+lockfile, a pokrýt i reprodukovatelnost aplikačního image.
 
-Nginx 1.30.6 nahradit opravenou Stable verzí v oficiálním ARM64 Alpine image
-s novým připnutým digestem. Zachovat HTTP/1.1, approved V2 a předchozí image
-pro návrat. Ověřit ARM64, cílené regrese, web, koordinátor a autostart před
-samostatně schváleným nasazením. Aktualizace Debianu, DSM či NexusSTAT mají
-vlastní rozsah.
+V řezu A1 nahradit Nginx 1.30.6 verzí Stable 1.30.8 v oficiálním ARM64
+Alpine 3.24 image s připnutým digestem. Zachovat HTTP/1.1, approved V2 a
+původní aplikační image. Před nasazením ověřit ARM64, cílené regrese, web,
+koordinátor a autostart a provést nezávislé review.
+
+Schválená údržba Nexusu zahrnuje Docker Engine a Compose, odpovídající
+stabilní a bezpečnostní aktualizace Debianu 13 a kontrolu kompatibility
+NexusSTAT a záloh. Aktualizace DSM a změny NexusSTAT mají vlastní rozsah.
+
+Po údržbě doplnit stávající workflow Restic a ověřit další běžnou zálohu
+zkušební obnovou. Dosavadní výjimka pro celý adresář `db/` vynechává
+evidenci V6. V rozsahu chybějí také `/var/lib/anime-db/` a
+`/usr/local/libexec/anime-db/`. Zachovat konzistentní SQLite snapshot
+a doplnit produkční guard, journály, approved V2 a hostitelské helpery.
 
 ### V6.5-B – Zjednodušení webového ovládání reorganizace
 
