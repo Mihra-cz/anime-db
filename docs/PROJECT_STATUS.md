@@ -53,20 +53,45 @@ nejsou součástí aplikačního kontraktu a nejsou zde vydávány za ověřené
 Historický auditovaný baseline Pre-V6 je `05984ff` (Respect confirmed
 supplementary placement). V1–V5 a Pre-V6 gate jsou uzavřené.
 
-**V6 PRODUCTION CLOSED — 22. 11. 2026.** Produkční E7/E7H doběhl do NORMAL.
-Na Nexusu běží release `e8b0a9b` s webovým hotfixem, původním aplikačním
-image pod novým tagem, připnutým Nginxem 1.30.6 a SQLite v9 na lokálním NVMe.
-AnimeDB čte NAS přes RO bind. Dočasný RW mount je odpojený a koordinátor
-zůstává odstavený. Výsledek, nasazení a ověřená měření uvádí
-[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md). Reorganizační worker
-patří ke schválenému administrativnímu workflow, běžná aplikace nadále
-používá RO média.
+**V6 PRODUCTION CLOSED — 22. 11. 2026.** Jednorázová produkční
+reorganizace E7/E7H skončila ve stavu NORMAL. Po ukončení výluky se aplikace
+vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
+`e8b0a9b` s webovým hotfixem dokládá
+[produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
-Následující V6.5 je plánovaná a její rozsah je v [ROADMAP](ROADMAP.md).
-Výchozí kontext uvádí [předávací dokument V6.5](V6_5_HANDOFF.md).
+### Nexus po V6.5-A1
 
-Historický provozní stav k 9. 11. 2026 zachycuje
-[datovaný stav architektury](../deploy/nexus/docs/ARCHITECTURE.md).
+Závěrečné provozní ověření 28. 11. 2026 skončilo výsledkem
+**PASS WITH NOTES**.
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Aktivní checkout `e17e7f3bc6fffbd3f7805018c06ca2cf6522255b`, approved V2 `generation-b0572ad93192cc80d7c9bc5e`. |
+| Aplikační image | Tag `anime-db:v6-e17e7f3` odkazuje na původní image ID `sha256:65def5c310b9e208fdf20a6cf20d9105fb0f5f5289815a81b51022fcb366525a`. Retag zachoval původní build i Python závislosti. |
+| HTTP edge | Nginx 1.30.8, Alpine 3.24.4 na `linux/arm64/v8`, OCI index `sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3`. |
+| Hostitel | Debian 13.8 ARM64 na NVMe, kernel `6.18.60+rpt-rpi-2712`. APT provedl 67 aktualizací a instalaci jedné nové závislosti bez odstranění balíčků. Kernel a EEPROM zůstaly ve výchozím stavu. Systém reboot nevyžadoval. |
+| Docker | Engine a CLI 29.10.1, Compose 5.8.1, Buildx 0.39.1, containerd 2.4.2 a runc 1.5.3. |
+| Provoz | App i edge běžely s `RestartCount=0`. `/health`, `/_service/app-health`, `/`, `/reorganization` a servisní JS vrátily HTTP 200. NexusSTAT hlásil `ANIMEDB OK`. SSH, UFW a Docker fungovaly a `systemctl --failed` byl bez nálezů. |
+| Data | SQLite v9 měla `integrity_check = ok` a žádné porušení cizích klíčů. Guard byl NORMAL, E7 5917/5917 COMPLETE a E7H 279/279 COMPLETE. NAS byl připojen RO, RW mount odpojený a koordinátor neaktivní. |
+| InfluxDB | Verze 1.13.2-1 zůstala nainstalovaná a služba `inactive/disabled`. Zdroj APT InfluxData byl po chybě integrity indexu deaktivován. Historická data zůstala zachována. |
+
+Stávající `/usr/local/sbin/nexus-restic-backup` zálohuje konzistentní denní
+SQLite snapshot a vynechává živou SQLite a její sidecary. Do zálohy zahrnuje
+execution guard, E7/E7H journály, identity a cleanup evidenci, approved V2
+generace a `current.json`, privátní evidenci koordinátoru a hostitelské
+helpery. Repozitář, timery i retence zůstaly stejné.
+
+Běžná úloha 28. 11. 2026 v 17:56:46 CET uložila snapshot
+`b61b4e89731a9ab1068a343e5c8b82ae3e2f71bc2b713cb3d1a4094d6342ad35`
+s 5 959 z 5 959 požadovaných souborů. Zkušební obnova 24 kritických souborů
+potvrdila SHA-256, vlastnictví, oprávnění, integritu SQLite a vazbu
+`current.json` na obnovený V2 manifest a jeho vstupy. Úplná obnova hostitele
+na jiný NVMe včetně bootu a opětovného ověření vazeb V2 na inody zůstává
+neotestovaná.
+
+Další práce ve V6.5 eviduje [ROADMAP](ROADMAP.md#v65--údržba-ux-výkon-a-práce-s-katalogem).
+Původní podklady zachycují [předávací dokument V6.5 k 22. 11.](V6_5_HANDOFF.md)
+a [datovaný stav architektury k 9. 11. 2026](../deploy/nexus/docs/ARCHITECTURE.md).
 
 ### Pre-V6 closure checkpoint
 

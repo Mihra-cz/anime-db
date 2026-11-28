@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | Plánováno / neimplementováno | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A1 dokončena, další práce plánované | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -504,33 +504,28 @@ doklady a hranice uvádí
 
 ## V6.5 – Údržba, UX, výkon a práce s katalogem
 
-Stav **plánováno**. Rozsah prvního řezu V6.5-A1 je schválený. Návaznosti
-a pravidla spolupráce shrnuje [předávací dokument](V6_5_HANDOFF.md).
+Výchozí stav při uzavření V6 a pravidla spolupráce shrnuje
+[předávací dokument k uzavření V6](V6_5_HANDOFF.md).
 
 ### V6.5-A – Údržba a aktualizace
 
-Vysoká priorita. Revidovat všechny relevantní Python závislosti AnimeDB,
-zejména FastAPI a Pydantic. Při sestavení kandidáta hotfixu se změnily
-FastAPI 0.163.1 → 0.165.0, Pydantic 2.14.3 → 2.14.4, pydantic-core
-2.50.4 → 2.50.5, PyYAML 6.0.3 → 6.0.4, certifi 2026.10.23 → 2026.11.20
+**V6.5-A1 — dokončena 28. 11. 2026, PASS WITH NOTES.** Produkční release
+[e17e7f3bc6fffbd3f7805018c06ca2cf6522255b](https://github.com/Mihra-cz/anime-db/commit/e17e7f3bc6fffbd3f7805018c06ca2cf6522255b)
+nasadil Nginx Stable 1.30.8 na ARM64 a zachoval původní aplikační image i
+Python závislosti. Nexus přešel na Docker Engine 29.10.1, Compose 5.8.1 a
+Debian 13.8. Oprava stávajícího workflow Restic doplnila evidenci V6, approved
+V2 a hostitelské helpery. Běžný snapshot a zkušební obnova vybraných položek
+prošly. Podrobnosti uvádí [ověřený stav Nexusu po A1](PROJECT_STATUS.md#nexus-po-v65-a1).
+
+**V6.5-A2 a V6.5-A3 — plánováno, vysoká priorita.** Navazující údržba
+zahrnuje reprodukovatelné verzování Python závislostí a sestavení
+aplikačního image, například pomocí lockfile, a revizi a aktualizaci
+relevantních závislostí, zejména FastAPI a Pydantic.
+Při sestavení kandidáta hotfixu se změnily FastAPI 0.163.1 → 0.165.0,
+Pydantic 2.14.3 → 2.14.4, pydantic-core 2.50.4 → 2.50.5,
+PyYAML 6.0.3 → 6.0.4, certifi 2026.10.23 → 2026.11.20
 a annotated-doc 0.0.6 → 0.0.7. Jde o zjištěné rozdíly, cílové verze určí
-aktualizační etapa. Navrhnout reprodukovatelné verzování, například vhodný
-lockfile, a pokrýt i reprodukovatelnost aplikačního image.
-
-V řezu A1 nahradit Nginx 1.30.6 verzí Stable 1.30.8 v oficiálním ARM64
-Alpine 3.24 image s připnutým digestem. Zachovat HTTP/1.1, approved V2 a
-původní aplikační image. Před nasazením ověřit ARM64, cílené regrese, web,
-koordinátor a autostart a provést nezávislé review.
-
-Schválená údržba Nexusu zahrnuje Docker Engine a Compose, odpovídající
-stabilní a bezpečnostní aktualizace Debianu 13 a kontrolu kompatibility
-NexusSTAT a záloh. Aktualizace DSM a změny NexusSTAT mají vlastní rozsah.
-
-Po údržbě doplnit stávající workflow Restic a ověřit další běžnou zálohu
-zkušební obnovou. Dosavadní výjimka pro celý adresář `db/` vynechává
-evidenci V6. V rozsahu chybějí také `/var/lib/anime-db/` a
-`/usr/local/libexec/anime-db/`. Zachovat konzistentní SQLite snapshot
-a doplnit produkční guard, journály, approved V2 a hostitelské helpery.
+aktualizační etapa. Aktualizace DSM a změny NexusSTAT mají vlastní rozsah.
 
 ### V6.5-B – Zjednodušení webového ovládání reorganizace
 
