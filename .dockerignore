@@ -3,10 +3,15 @@
 !pyproject.toml
 !README.md
 !LICENSE
+!requirements-build.lock
+!requirements-runtime.lock
 !app/
 !app/**
 !deploy/
 deploy/**
+!deploy/docker/
+deploy/docker/**
+!deploy/docker/debian.sources
 !deploy/nexus/
 deploy/nexus/**
 !deploy/nexus/preflight.py

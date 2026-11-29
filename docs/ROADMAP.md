@@ -517,10 +517,13 @@ Debian 13.8. Oprava stávajícího workflow Restic doplnila evidenci V6, approve
 V2 a hostitelské helpery. Běžný snapshot a zkušební obnova vybraných položek
 prošly. Podrobnosti uvádí [ověřený stav Nexusu po A1](PROJECT_STATUS.md#nexus-po-v65-a1).
 
-**V6.5-A2 a V6.5-A3 — plánováno, vysoká priorita.** Navazující údržba
-zahrnuje reprodukovatelné verzování Python závislostí a sestavení
-aplikačního image, například pomocí lockfile, a revizi a aktualizaci
-relevantních závislostí, zejména FastAPI a Pydantic.
+**V6.5-A2 — implementována lokálně.** Aplikační image používá uzamčené
+Python wheely, digest základu a podepsaný Debian snapshot. Postup popisuje
+[reprodukovatelné sestavení](DOCKER_BUILD.md). Před nasazením následuje
+nezávislá validace a nativní ARM64 test.
+
+**V6.5-A3 — plánováno, vysoká priorita.** Etapa zahrnuje revizi a aktualizaci
+relevantních Python závislostí, zejména FastAPI a Pydantic.
 Při sestavení kandidáta hotfixu se změnily FastAPI 0.163.1 → 0.165.0,
 Pydantic 2.14.3 → 2.14.4, pydantic-core 2.50.4 → 2.50.5,
 PyYAML 6.0.3 → 6.0.4, certifi 2026.10.23 → 2026.11.20

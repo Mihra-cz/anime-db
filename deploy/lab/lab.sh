@@ -41,8 +41,10 @@ need_root() { [[ $EUID -eq 0 ]] || die "run with sudo: sudo $0 $1"; }
 need_user() { [[ $EUID -ne 0 ]] || die "run as the regular user (docker group), not root"; }
 
 image_tag() {
-    # Content hash of exactly the Docker build inputs (see .dockerignore).
-    (cd "$REPO" && find pyproject.toml README.md LICENSE app deploy/nexus/preflight.py deploy/nexus/first_run.py \
+    # Content hash of the Docker build inputs used by the LAB checkout.
+    (cd "$REPO" && find Dockerfile .dockerignore pyproject.toml README.md LICENSE app \
+        requirements-build.lock requirements-runtime.lock deploy/docker/debian.sources \
+        deploy/nexus/preflight.py deploy/nexus/first_run.py \
         -type f ! -path '*/__pycache__/*' ! -name '*.py[cod]' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-12)
 }
 # The tag is recomputed from the current build inputs, so a stale image is never used.

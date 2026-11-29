@@ -77,8 +77,8 @@ Současný `lab.sh build` je vývojový build z aktuálního pracovního stromu.
 Zahrnuje i necommitnuté změny a nesledované moduly pod `app/`, pokud je
 nevyloučí `.dockerignore`; například `app/installation_state.py` a
 `app/tools/nexus_db.py`. Obsahový hash zachycuje vybrané soubory včetně těchto
-nesledovaných modulů, ale není úplným otiskem Docker buildu. Nezahrnuje
-`Dockerfile`, `.dockerignore` ani všechna metadata, například oprávnění souborů.
+nesledovaných modulů, Dockerfile, .dockerignore a uzamčených vstupů sestavení.
+Oprávnění souborů ani další metadata tento hash nezachycuje.
 Samotný hash ani Git HEAD v tagu nedokazují shodu obsahu image s Git releasem.
 
 Budoucí release LAB má sestavovat image z čerstvého obyčejného klonu konkrétního
