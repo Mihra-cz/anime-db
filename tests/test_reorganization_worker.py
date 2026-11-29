@@ -263,22 +263,24 @@ def test_original_e7_waits_for_exact_web_cleanup_then_normal_or_stop(case, selec
         approved_sha256=digest(final), manifest_id=final.manifest_id, actor='operator', requested_at=approval.now(), **protection)))
     runtime_receipt(config, source, 'execute', runtime)
     case[1].close()
-    entered = threading.Event()
+    finished = threading.Event()
     # Real worker in another thread: no terminal input, no substituted E7 engine.
     results, errors = [], []
     def worker():
         try: results.append(execute(config, source))
         except BaseException as exc: errors.append(exc)
-        finally: entered.set()
+        finally: finished.set()
     task = threading.Thread(target=worker)
     task.start()
     import time
     deadline = time.monotonic() + 30
     pending = config.ledger / (source + '.cleanup-request.json')
-    while not pending.exists() and task.is_alive() and time.monotonic() < deadline:
-        entered.wait(.02)
+    # The worker records its waiting state before publishing the cleanup request.
+    while not pending.exists() and not finished.is_set() and time.monotonic() < deadline:
+        finished.wait(.02)
     assert pending.exists(), errors
     live = json.loads(approval.read_record(config.ledger, pending.name))
+    assert live['source_sha256'] == source
     proposal = live['proposal']
     assert task.is_alive() and not results
     progress = json.loads((config.service / 'progress.json').read_text())
@@ -294,7 +296,7 @@ def test_original_e7_waits_for_exact_web_cleanup_then_normal_or_stop(case, selec
     if selection == 'transport_failure':
         approval.publish_record(config.ledger, source + '.cleanup-stop.json', approval._json(dict(version=1,source_sha256=source,reason='CLEANUP_EVIDENCE_INVALID')))
     else:
-        approval.write_record(config.ledger, source + '.cleanup-decision.json', approval._json(decision))
+        approval.publish_record(config.ledger, source + '.cleanup-decision.json', approval._json(decision))
     task.join(30)
     assert not task.is_alive()
     result = approval.read_execution_result(config.inbox, source, final)

@@ -127,7 +127,8 @@ def test_official_cli_composes_all_fields_and_reaches_ready_without_manifest_cha
     assert report['diagnostics'] == []
     assert seen == [{**evidence, 'actual_windows_root': WINDOWS_ROOT,
         'mount_identity': observed['mount_identity'],
-        'mount_read_only_now': observed['mount_read_only_now'], 'free_bytes': observed['free_bytes']}]
+        'mount_read_only_now': observed['mount_read_only_now'], 'free_bytes': observed['free_bytes'],
+        'operator_attestation': None}]
     assert report['sql_select_count'] == 11 and report['filesystem_traversals'] == 1
     assert report['session_state'] == [0, 0, 0] and report['nas_write_operations'] == 0
     assert manifest_path.read_bytes() == manifest_bytes
