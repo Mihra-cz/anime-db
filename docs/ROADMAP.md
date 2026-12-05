@@ -136,42 +136,31 @@ Completeness stránky (V6.5) a pokročilého Release Trackingu (V7.5).
 
 ## Schválený směr – Completeness V6.5 / Release Tracking V7.5
 
-Samostatná uživatelská stránka a pracovní přehled jsou plánované, nikoli dnes
-implementované. Vstupem mají být pouze lokální `CatalogTitle` s bezpečně
-potvrzenou externí metadata vazbou a jejich `CatalogCollection`; metadata
-candidate není potvrzená autorita. Přehled má dlouhodobě ukazovat chybějící
-obsah a nově zjištěná pokračování anime, které už v knihovně máme.
+Completeness vyhodnocuje evidované lokální Season/Part z `CatalogTitle` a
+`CatalogCollection` podle uložených, ručně potvrzených externích metadat.
+Dokončení vydávání vychází z uloženého stavu metadat. Kandidát metadat
+neposkytuje autoritu pro očekávaný rozsah.
 
-- Porovnání providerového rozsahu s knihovnou musí vycházet z existující
-  canonical/logical identity evidence pro standardní epizody, ne ze slepého
-  počtu fyzických `Video` rows. Potvrzená duplicate secondary a legitimní
-  varianty jedné identity počet nezvyšují; úplné Media Parts mohou tvořit
-  jednu logickou položku. Supplementary obsah sám nevyplňuje chybějící
-  standardní epizodu. Nejednoznačný scope nebo identita znamenají Review.
-- Stránka má ukázat konkrétní rozdíl, například „Anime / Season 2:
-  metadata 12 epizod, lokálně 11 logických epizod, chybí E07“. Faktické
-  „lokálně chybí“ zůstává oddělené od lidského pracovního rozhodnutí.
-- Pro chybějící nebo nově zjištěnou položku se plánují stavy **Mám**,
-  **Čeká na import**, **Sháním** a **Nebavilo / nebudu shánět**. Samostatné
-  „Nemám“ vedle „Sháním“ nevzniká: „nemám a chci získat“ znamená Sháním.
-  Přesnou persistenci a datový model určí až návrh implementační fáze.
-- Podle potvrzených externích metadat a bezpečných provider relations má
-  přehled odhalit i dosud nelokální další Season, Part, Film, OVA nebo jiné
-  relevantní pokračování. Provider relation je faktická evidence vztahu;
-  podobnost názvu nebo filename sama pokračování neprokazuje. Metadata
-  candidate není confirmed authority a nejistota patří do Review.
-  Současný AniList provider má `fetch_relations()` neimplementované, takže
-  release tracking dnes neumí; vyžaduje jeho budoucí bezpečnou implementaci.
-- Explicitní rozhodnutí **Nebavilo / nebudu shánět** pro anime/collection má
-  vyřadit i jeho budoucí zjištěná pokračování z aktivního backlogu „co mám
-  sehnat“, ale nesmí smazat ani změnit fakt, že existují. Stavy **Mám**,
-  **Čeká na import** a **Sháním** budoucí release tracking nevypínají.
+- Očekávaný rozsah se porovnává se standardními canonical/logical identitami.
+  Potvrzené sekundární duplicity a varianty počet nenavyšují. Úplná sada Media
+  Parts může tvořit jednu epizodu. Doplňkový obsah standardní mezery nevyplňuje.
+- Automatický stav **Kompletní** označuje úplnou doloženou řadu dokončeného
+  vydání. **Nekompletní** označuje alespoň jednu doloženou mezeru. **K ověření**
+  pokrývá nedokončené vydávání, chybějící potvrzení a konflikty rozsahu,
+  identity či reprezentace. Výsledek se odvozuje při otevření přehledu.
+- Pro jednotlivou doloženou mezeru lze uložit **Mám / čeká na import**,
+  **Sháním** nebo **Nebudu shánět**. Volba **Bez rozhodnutí** pracovní stav
+  ruší. Mám / čeká na import je jediný stav pro soubor mimo aktivní knihovnu.
+  Pracovní rozhodnutí nemění očekávané ani dostupné počty ani automatický stav.
+- Pro celou kolekci lze samostatně uložit nebo zrušit **Nebavilo / nebudu
+  shánět**. Toto rozhodnutí využije V7.5 při vyřazování kolekce a jejích
+  pokračování z aktivního seznamu k získání.
+- Aktuální online ověření pokračování a dosud neevidovaných Season, Part,
+  Film či OVA patří do V7.5. V7.5 bude vycházet z bezpečných provider relations.
+  Podobnost názvu ani filename příbuznost neprokazují.
 
-Tyto záměry a doménové invarianty zůstávají zachované. Uživatelský přehled
-chybějících epizod patří do V6.5; pokročilé provider relations, nová pokračování
-a navazující release backlog do V7.5. Technické ověření V6 nepotřebuje hotovou
-Completeness stránku. Release Tracking žádný rename ani move neprovádí.
-Platí `člověk > automatika; nejistota → Review`.
+Technické ověření V6 nepotřebuje hotovou stránku Completeness. Platí
+`člověk > automatika; nejistota → Review`.
 
 ## V6 – Řízená reorganizace knihovny na NAS
 
@@ -557,15 +546,14 @@ mají smysl až při prokázaném přínosu a zachování sekvenční autority j
 
 ### V6.5-D – Completeness UI
 
-Zachovat [schválený směr Completeness a Release Trackingu](#schválený-směr--completeness-v65--release-tracking-v75).
-Z potvrzených metadat a logické hierarchie zobrazit očekávané a dostupné
-počty, konkrétní chybějící standardní epizody, nekompletní Season/Part,
-konflikty rozsahu a nerozpoznané identity. Zobrazit CZ/SK dostupnost odděleně
-od faktické absence epizody. Varianty, úplné Media Parts a potvrzené
-secondary duplicity nenavyšují počet logických epizod. Chybějící bonus se
-nevydává za chybějící standardní díl. Chybějící běžný díl a nevysvětlená kolize
-standardní identity jsou závažné. Zachovat přednost ruční autority a řešit
-nejistotu v Review. Pokročilé provider relations a pokračování zůstávají ve V7.5.
+Použít [schválený směr Completeness a Release Trackingu](#schválený-směr--completeness-v65--release-tracking-v75).
+D1 zobrazuje očekávané a ověřené počty, doložené mezery a samostatná CZ/SK
+fakta. D2 odvozuje stavy **Kompletní**, **Nekompletní** a **K ověření** z téže
+projekce uložených metadat a lokálních videí. Pracovní stavy epizod včetně
+sloučeného **Mám / čeká na import** a kolekčního **Nebavilo / nebudu shánět**
+se ukládají samostatně a lze je změnit nebo zrušit. Stavy epizod vyžadují
+doloženou mezeru a platnou autoritu dané části. Zastaralá rozhodnutí zůstávají
+evidovaná pro export. Online ověření nových pokračování zůstává ve V7.5.
 
 ### V6.5-E – CSV export katalogu
 
@@ -574,8 +562,8 @@ Jeden řádek na logickou Season/Part, Film, OVA, Specials nebo samostatnou
 skupinu bonusů. Uvést anime a název podle volby Romaji/EN, typ, Season/Part,
 dostupný a známý očekávaný počet logických epizod, počet bonusů, stav
 externích CZ/SK titulků a pokrytí, skutečné interní subtitle languages,
-hardsub a stav completeness. Stavy Mám / Sháním / Neexistují patří pouze
-externím titulkům. Varianty se znovu nezapočítávají. UTF-8 pro Excel a
+hardsub a stav completeness. Stavy **Mám / Sháním / Neexistují** v osách titulků popisují pouze
+externí titulky. Pracovní stavy Completeness mají vlastní význam. Varianty se znovu nezapočítávají. UTF-8 pro Excel a
 LibreOffice, bez interních NAS cest a technických DB identifikátorů.
 
 ### V6.5-F – Postupný SHA-256 katalog

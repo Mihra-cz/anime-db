@@ -33,12 +33,14 @@ let ws, stderr = '';
   await call('Page.enable',{},s);
   await call('Network.enable',{},s);
   const evaluate=async expression => {const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},s);if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
+  // Data travels as CDP call arguments; the evaluated function source stays a fixed literal.
+  const evaluateWith=async(functionDeclaration,...args) => {const {result:{objectId}}=await call('Runtime.evaluate',{expression:'globalThis'},s);const r=await call('Runtime.callFunctionOn',{objectId,functionDeclaration,arguments:args.map(value=>({value})),returnByValue:true,awaitPromise:true},s);await call('Runtime.releaseObject',{objectId},s);if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
   const wait=async expression => {for(let i=0;i<100;i++){if(await evaluate(expression))return;await new Promise(r=>setTimeout(r,100));}throw Error('Condition timed out: '+expression+' '+await evaluate('document.body.innerText'));};
   if(['application-504','post-outage'].includes(config.mode)) {
     const path=config.mode==='application-504'?'/timeout':'/submit';
     await call('Page.navigate',{url:config.url},s);
     await wait('document.body?.innerText === "AnimeDB synthetic"');
-    await evaluate(`(()=>{const form=document.createElement('form');form.method='POST';form.action=${JSON.stringify(path)};form.innerHTML='<input name="csrf" value="old-form-token">';document.body.append(form);return true;})()`);
+    await evaluateWith(`action=>{const form=document.createElement('form');form.method='POST';form.action=action;form.innerHTML='<input name="csrf" value="old-form-token">';document.body.append(form);return true;}`,path);
     if(config.mode==='post-outage')execFileSync('docker',['--context','default','stop','-t','1',config.backend],{stdio:'ignore'});
     await evaluate('document.querySelector("form").requestSubmit();true');
     await wait('document.readyState === "complete" && location.pathname === '+JSON.stringify(path));
@@ -149,7 +151,7 @@ let ws, stderr = '';
         await wait('document.getElementById("cleanup-list").open');
         if(mobile) {
           for(const id of ['cleanup-none','cleanup-all']) {
-            const point=await evaluate(`(()=>{const n=document.getElementById(${JSON.stringify(id)});n.scrollIntoView({block:'center'});const r=n.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+            const point=await evaluateWith(`id=>{const n=document.getElementById(id);n.scrollIntoView({block:'center'});const r=n.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}}`,id);
             await call('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]},s);
             await call('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]},s);
             await wait('document.getElementById("cleanup-selected").textContent.includes('+JSON.stringify('Odstranit: '+(id==='cleanup-none'?0:detail.proposal.candidates.length))+')');

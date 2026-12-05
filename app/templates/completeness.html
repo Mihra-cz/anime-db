@@ -5,6 +5,9 @@
   <h1>Úplnost knihovny</h1>
 </header>
 
+<p>Posouzení podle uložených metadat pro evidované sezóny a části.</p>
+{% if not decisions_installed %}<p>Ukládání pracovních stavů čeká na offline migraci.</p>{% endif %}
+
 <form class="panel search-form" method="get" action="/completeness">
   <input class="search-input" type="search" name="q" maxlength="200" value="{{ result.query }}"
          aria-label="Hledat anime nebo část" placeholder="Hledat anime nebo část…">
@@ -24,6 +27,26 @@
           <td data-label="Anime / část" class="card-primary">
             <strong><a href="/titles/{{ row.title_id }}">{{ row.name }}</a></strong>
             <small>{{ row.scope }}{% if row.part_name != row.name %} · {{ row.part_name }}{% endif %}</small>
+            {% set label, severity = status_labels[row.status] %}
+            <span class="status-badge severity-{{ severity }}">{{ label }}</span>
+            {% set first_in_collection = loop.changed(row.collection_id) %}
+            {% if decisions_installed and first_in_collection %}
+              {% set choice = collection_decisions.get(row.collection_id, 'undecided') %}
+              <details>
+                <summary>{{ collection_options[choice] if choice != 'undecided' else 'Pracovní stav kolekce' }}</summary>
+                <form class="inline-form" method="post" action="/completeness/collections/{{ row.collection_id }}/decision">
+                  <input type="hidden" name="authority" value="{{ row.collection_authority }}">
+                  <input type="hidden" name="q" value="{{ result.query }}">
+                  <input type="hidden" name="page" value="{{ result.page }}">
+                  <label>Rozhodnutí pro kolekci
+                    <select name="state">
+                      {% for value, label in collection_options.items() %}<option value="{{ value }}"{% if choice == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                    </select>
+                  </label>
+                  <button type="submit">Uložit</button>
+                </form>
+              </details>
+            {% endif %}
           </td>
           <td data-label="Očekáváno">{{ row.expected if row.expected is not none else 'Neznámé' }}</td>
           <td data-label="Máme ověřených">{{ row.available }}</td>
@@ -31,6 +54,9 @@
             {% if row.missing is none %}Nelze určit
             {% elif row.missing %}<strong class="status-badge severity-error">{{ row.missing|join(', ') }}</strong>
             {% else %}Žádné{% endif %}
+            {% if row.authority and decisions_installed %}
+              <small><a href="{{ episode_editor_url(row.title_id, result.query, result.page) }}">Pracovní stavy ({{ row.missing_count }})</a></small>
+            {% endif %}
           </td>
           <td data-label="CZ/SK">
             {% if row.available %}

@@ -13,6 +13,7 @@ from .catalog import (
     catalog_title_series_label, detect_episode_number, effective_external_subtitle_language,
     natural_sort_key, normalize_search_query,
 )
+from .completeness_decisions import collection_authority, episode_authority
 from .external_subtitle_compatibility import build_video_external_subtitle_states
 from .hierarchy_evaluation import HierarchyIssueCode, evaluate_collection_hierarchy
 from .hierarchy_types import MAIN_CONTENT_PART_TYPES
@@ -58,13 +59,34 @@ class CompletenessRow:
     part_name: str
     expected: int | None
     available: int
-    missing: tuple[str, ...] | None
+    missing_ranges: tuple[range, ...] | None
+    collection_authority: str
+    authority: str | None
     review: tuple[str, ...]
     metadata_review: bool
     hierarchy_review: bool
     czsk_available: int
     czsk_missing: int
     czsk_uncertain: int
+
+    @property
+    def status(self) -> str:
+        if self.missing_ranges is None:
+            return "review"
+        return "incomplete" if self.missing_ranges else "complete"
+
+    @property
+    def missing(self) -> tuple[str, ...] | None:
+        if self.missing_ranges is None:
+            return None
+        return tuple(
+            f"E{gap.start:02d}" if len(gap) == 1 else f"E{gap.start:02d}–E{gap.stop - 1:02d}"
+            for gap in self.missing_ranges
+        )
+
+    @property
+    def missing_count(self) -> int:
+        return sum(map(len, self.missing_ranges or ()))
 
 
 @dataclass(frozen=True)
@@ -158,17 +180,14 @@ def _scope_reasons(
     return reasons
 
 
-def _missing_labels(expected: int, available: set[int]) -> tuple[str, ...]:
-    """Describe gaps in the provider's 1..N range, including the endpoints."""
-    labels = []
-    previous = 0
-    for current in (*sorted(available), expected + 1):
-        if current == previous + 2:
-            labels.append(f"E{previous + 1:02d}")
-        elif current > previous + 2:
-            labels.append(f"E{previous + 1:02d}–E{current - 1:02d}")
-        previous = current
-    return tuple(labels)
+def _missing_ranges(expected: int, available: set[int]) -> tuple[range, ...]:
+    """The compact gap intervals also support per-episode membership and paging."""
+    boundaries = (0, *sorted(available), expected + 1)
+    return tuple(
+        range(previous + 1, current)
+        for previous, current in zip(boundaries, boundaries[1:])
+        if current > previous + 1
+    )
 
 
 def _subtitle_coverage(
@@ -211,7 +230,7 @@ def _subtitle_coverage(
 
 
 def _build_row(
-    title: CatalogTitle, name: str, scope: str, part_name: str,
+    title: CatalogTitle, name: str, scope: str, part_name: str, collection_key: str,
     videos: list[Video], episode_candidates: set[Video],
     scope_reasons: list[str], collection_identity_reasons: list[str],
     provider_scope: tuple[str, str] | None, provider_uses: Counter[tuple[str, str]],
@@ -289,8 +308,8 @@ def _build_row(
         metadata_reason = "Metadata nepotvrzují dokončené vydávání epizod."
 
     coverage = _subtitle_coverage(episodes, videos)
-    missing = (
-        _missing_labels(expected, set(episodes))
+    missing_ranges = (
+        _missing_ranges(expected, set(episodes))
         if expected is not None and not hierarchy_reasons and not metadata_reason else None
     )
     review = tuple(dict.fromkeys(hierarchy_reasons))
@@ -299,7 +318,9 @@ def _build_row(
     return CompletenessRow(
         title_id=title.id, collection_id=title.catalog_collection_id, name=name, scope=scope,
         part_name=part_name,
-        expected=expected, available=len(episodes), missing=missing, review=review,
+        expected=expected, available=len(episodes), missing_ranges=missing_ranges, review=review,
+        collection_authority=collection_key,
+        authority=episode_authority(title, expected) if missing_ranges else None,
         metadata_review=metadata_reason is not None, hierarchy_review=bool(hierarchy_reasons),
         czsk_available=coverage["available"], czsk_missing=coverage["missing"],
         czsk_uncertain=coverage["uncertain"],
@@ -307,7 +328,7 @@ def _build_row(
 
 
 def load_completeness_page(
-    session: Session, *, query: str, page: int, preference: str,
+    session: Session, *, query: str, page: int, preference: str, title_id: int | None = None,
 ) -> CompletenessPage:
     """Page the title index before loading video and subtitle evidence."""
     query = normalize_search_query(query)
@@ -319,6 +340,7 @@ def load_completeness_page(
                 TitleMetadata.title_english, TitleMetadata.title_native,
                 TitleMetadata.metadata_provider, TitleMetadata.metadata_external_id,
                 TitleMetadata.episode_count, TitleMetadata.format, TitleMetadata.status,
+                TitleMetadata.metadata_updated_at,
             ),
             joinedload(CatalogTitle.external_links.and_(active_primary_external_link_clause())),
         ),
@@ -338,11 +360,13 @@ def load_completeness_page(
         name = catalog_collection_display_title(collection, preference)
         for title in titles:
             provider_scopes[title.id] = _provider_scope(title)
+            if title_id is not None and title.id != title_id:
+                continue
             scope = catalog_title_series_label(title)
             if scope == "—":
                 scope = "Neurčená část"
             part_name = catalog_title_display_title(title, preference, videos=())
-            if not search or any(
+            if title_id is not None or not search or any(
                 search in value.casefold()
                 for value in (name, scope, part_name, collection.local_title, title.local_title)
             ):
@@ -360,14 +384,14 @@ def load_completeness_page(
 
     collection_ids = {collection.id for collection, *_ in selected}
     in_selected_collections = CatalogTitle.catalog_collection_id.in_(collection_ids)
-    title_ids = select(CatalogTitle.id).where(in_selected_collections)
+    selected_title_ids = select(CatalogTitle.id).where(in_selected_collections)
     # Attach manual selectors to the already loaded title objects for this page.
     session.scalars(select(CatalogTitle).where(in_selected_collections).options(
         load_only(CatalogTitle.id),
         joinedload(CatalogTitle.manual_split_rule_videos),
     )).unique().all()
     videos = session.scalars(select(Video).where(or_(
-        Video.catalog_collection_id.in_(collection_ids), Video.catalog_title_id.in_(title_ids),
+        Video.catalog_collection_id.in_(collection_ids), Video.catalog_title_id.in_(selected_title_ids),
     )).options(
         joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
         joinedload(Video.catalog_collection),
@@ -418,7 +442,9 @@ def load_completeness_page(
                 )
 
     scope_reasons = {}
+    collection_keys = {}
     for collection in {collection for collection, *_ in selected}:
+        collection_keys[collection.id] = collection_authority(collection)
         scope_reasons.update(_scope_reasons(
             collection, primary_titles[collection.id], videos_by_collection[collection.id],
             episode_candidates,
@@ -426,7 +452,8 @@ def load_completeness_page(
     provider_uses = Counter(scope for scope in provider_scopes.values() if scope is not None)
     rows = tuple(
         _build_row(
-            title, name, scope, part_name, videos_by_title[title.id], episode_candidates,
+            title, name, scope, part_name, collection_keys[collection.id],
+            videos_by_title[title.id], episode_candidates,
             scope_reasons.get(title.id, []), collection_identity_reasons[collection.id],
             provider_scopes[title.id], provider_uses,
         )

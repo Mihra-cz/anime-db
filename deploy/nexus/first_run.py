@@ -70,6 +70,7 @@ def provision(data=Path("/data"), state=Path("/state")):
 
 
 def _validate_database(database):
+    from app.completeness_decisions import DECISIONS, decision_columns_match
     from app.database import Base
     from app import models  # Register the existing model, without application startup.
 
@@ -89,8 +90,13 @@ def _validate_database(database):
             tables = {row[0] for row in connection.execute(
                 "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'"
             )}
-            if tables != set(Base.metadata.tables):
+            baseline = set(Base.metadata.tables)
+            if tables not in (baseline, baseline | {DECISIONS.name}):
                 raise FirstRunError("DB schema tables differ; no automatic repair")
+            if DECISIONS.name in tables and not decision_columns_match(
+                connection.execute(f"PRAGMA table_info({DECISIONS.name})")
+            ):
+                raise FirstRunError("Unexpected Completeness decisions schema")
     except (OSError, sqlite3.Error) as exc:
         raise FirstRunError("DB missing, lost or invalid; no automatic create") from exc
 

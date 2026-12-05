@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Pracovní stavy epizod · AnimeDB{% endblock %}
+{% block content %}
+<header class="heading">
+  <h1>Pracovní stavy epizod</h1>
+  <a class="button-secondary" href="{{ back_url }}">Zpět na úplnost knihovny</a>
+</header>
+<h2><a href="/titles/{{ row.title_id }}">{{ row.name }}</a> · {{ row.scope }}</h2>
+{% set label, severity = status_labels[row.status] %}
+<p><span class="status-badge severity-{{ severity }}">{{ label }}</span>
+  · očekáváno {{ row.expected if row.expected is not none else 'neznámé' }} · máme ověřených {{ row.available }}
+</p>
+
+{% if not decisions_installed %}
+<p>Ukládání pracovních stavů čeká na offline migraci.</p>
+{% elif numbers %}
+<p>Pracovní stav vyjadřuje rozhodnutí o chybějící epizodě. Úplnost se počítá podle evidovaných videí.</p>
+<section class="panel">
+  <div class="table-wrap">
+    <table class="responsive-cards">
+      <thead><tr><th>Chybějící epizoda</th><th>Pracovní stav</th></tr></thead>
+      <tbody>
+      {% for number in numbers %}
+      <tr>
+        <td data-label="Chybějící epizoda" class="card-primary">E{{ '%02d'|format(number) }}</td>
+        <td data-label="Pracovní stav">
+          <form class="inline-form" method="post" action="/completeness/titles/{{ row.title_id }}/episodes">
+            <input type="hidden" name="authority" value="{{ row.authority }}">
+            <input type="hidden" name="number" value="{{ number }}">
+            <input type="hidden" name="q" value="{{ q }}">
+            <input type="hidden" name="page" value="{{ page }}">
+            <input type="hidden" name="episode_page" value="{{ episode_page }}">
+            {% set choice = decisions.get(number, 'undecided') %}
+            <select name="state" aria-label="Pracovní stav E{{ '%02d'|format(number) }}">
+              {% for value, label in options.items() %}<option value="{{ value }}"{% if choice == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+            <button type="submit">Uložit</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% if total_pages > 1 %}
+<nav class="media-pagination" aria-label="Stránkování chybějících epizod">
+  {% if previous_url %}<a class="button-secondary" href="{{ previous_url }}">← Předchozí</a>{% endif %}
+  <span>Stránka {{ episode_page }} z {{ total_pages }}</span>
+  {% if next_url %}<a class="button-secondary" href="{{ next_url }}">Další →</a>{% endif %}
+</nav>
+{% endif %}
+{% elif row.review %}
+<p>{{ row.review[0] }}</p>
+{% else %}
+<p>Žádné chybějící epizody.</p>
+{% endif %}
+{% endblock %}

@@ -14,6 +14,7 @@ from urllib.parse import quote
 from . import target_execution_filesystem as fs
 from . import target_execution_identity as identity
 from . import target_execution_journal as journal
+from .completeness_decisions import DECISIONS, known_application_tables
 from .database import Base
 from .models import Video, ExternalSubtitle, UnresolvedExternalSubtitle, CatalogCollection, CatalogTitle
 from .target_execution_manifest import (DatabaseFingerprint, LocatorPatch, post_state_hash_from_manifest,
@@ -31,6 +32,13 @@ def _rows(connection):
         ' FROM "' + table.name + '" ORDER BY ' +
         ','.join('"' + c.name + '"' for c in table.primary_key.columns)).fetchall())
         for table in Base.metadata.sorted_tables}
+
+
+def _known_tables(connection, schema):
+    """The sealed table set: exact v9, or v9 with the well-formed D2 extension."""
+    return known_application_tables(
+        {row[1] for row in schema[0] if row[0] == 'table'},
+        lambda: connection.execute(f'PRAGMA table_info("{DECISIONS.name}")').fetchall())
 
 
 def _schema(connection):
@@ -534,7 +542,7 @@ class _ScratchPairDatabase(_ScratchPrefixDatabase):
                     or p.field not in {'relative_path', 'root_folder'} for p in manifest.payload.locator_patches):
                 raise ValueError('patches exceed the exact two-video scope')
             self._open()
-            if {row[1] for row in self._schema[0] if row[0] == 'table'} != set(Base.metadata.tables):
+            if not _known_tables(self._connection, self._schema):
                 raise ValueError('only the complete known scratch application schema is supported')
             columns = list(Video.__table__.columns.keys())
             self._columns = columns
@@ -590,7 +598,7 @@ class _ScratchSequenceDatabase(_ScratchPrefixDatabase):
             if owner is None or path != owner.database_path:
                 raise ValueError('original explicitly bound execution SQLite required')
             self._open()
-            if {row[1] for row in self._schema[0] if row[0] == 'table'} != set(Base.metadata.tables):
+            if not _known_tables(self._connection, self._schema):
                 raise ValueError('complete known scratch application schema required')
             self._validate_complete_plan()
             self._projection = _SequenceLocatorProjection(self._before, manifest)
