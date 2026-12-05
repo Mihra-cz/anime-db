@@ -522,13 +522,11 @@ Python wheely, digest základu a podepsaný Debian snapshot. Postup popisuje
 [reprodukovatelné sestavení](DOCKER_BUILD.md). Před nasazením následuje
 nezávislá validace a nativní ARM64 test.
 
-**V6.5-A3 — plánováno, vysoká priorita.** Etapa zahrnuje revizi a aktualizaci
-relevantních Python závislostí, zejména FastAPI a Pydantic.
-Při sestavení kandidáta hotfixu se změnily FastAPI 0.163.1 → 0.165.0,
-Pydantic 2.14.3 → 2.14.4, pydantic-core 2.50.4 → 2.50.5,
-PyYAML 6.0.3 → 6.0.4, certifi 2026.10.23 → 2026.11.20
-a annotated-doc 0.0.6 → 0.0.7. Jde o zjištěné rozdíly, cílové verze určí
-aktualizační etapa. Aktualizace DSM a změny NexusSTAT mají vlastní rozsah.
+**V6.5-A3 — implementována lokálně.** Runtime lock připíná FastAPI 0.163.2
+s opravou GHSA-f56c-v883-vx8r a Pydantic 2.14.4 s pydantic-core 2.50.5.
+[Ověření aktualizace](DOCKER_BUILD.md#v65-a3--ověření-python-závislostí)
+dokládá shodu wheelů pro AMD64 i ARM64, AMD64 build a cílené aplikační testy.
+Před nasazením následuje nezávislá validace a nativní ARM64 ověření.
 
 ### V6.5-B – Zjednodušení webového ovládání reorganizace
 
