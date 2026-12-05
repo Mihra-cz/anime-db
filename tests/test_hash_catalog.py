@@ -38,7 +38,7 @@ def hashes(library):
         return dict(conn.execute("SELECT relative_path, sha256 FROM file_hashes"))
 
 
-def test_catalog_uses_all_three_sources_and_skips_valid_bytes(library, tmp_path, monkeypatch):
+def test_catalog_uses_all_three_sources_and_does_not_open_completed_files(library, tmp_path, monkeypatch):
     from app.tools import hash_catalog
     root, _, _, sessions = library
     with sessions.begin() as session:
@@ -60,10 +60,10 @@ def test_catalog_uses_all_three_sources_and_skips_valid_bytes(library, tmp_path,
     digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     assert hashes(library) == dict.fromkeys(paths, digest)
 
-    def unexpected_read(*args):
-        pytest.fail("A valid digest was read again")
+    def unexpected_open(*args):
+        pytest.fail("A completed path was opened again")
 
-    monkeypatch.setattr(hash_catalog.os, "read", unexpected_read)
+    monkeypatch.setattr(hash_catalog, "_open_file", unexpected_open)
     assert run(library, tmp_path).hashed == 0
     with sessions() as session:
         linked = session.scalar(select(models.ExternalSubtitle))
@@ -73,15 +73,13 @@ def test_catalog_uses_all_three_sources_and_skips_valid_bytes(library, tmp_path,
         assert rejected.rejected_video_ids_json == "[13]"
 
 
-def test_changes_are_rehashed_and_inflight_changes_are_discarded(library, tmp_path, monkeypatch):
+def test_replacement_during_first_read_is_discarded_and_retried(library, tmp_path, monkeypatch):
     from app.tools import hash_catalog
     root, _, _, sessions = library
     target = root / "movie.mkv"
     with sessions.begin() as session:
         add_video(session, "movie.mkv")
     target.write_bytes(b"abc")
-    run(library, tmp_path)
-    target.write_bytes(b"more bytes")
     real_read = os.read
 
     def replace_during_read(fd, size):
@@ -94,6 +92,7 @@ def test_changes_are_rehashed_and_inflight_changes_are_discarded(library, tmp_pa
     with monkeypatch.context() as patch:
         patch.setattr(hash_catalog.os, "read", replace_during_read)
         assert run(library, tmp_path).hashed == 0
+    assert hashes(library) == {}
     assert run(library, tmp_path).hashed == 1
     assert hashes(library)["movie.mkv"] == "95713e9cbdd1dfcb2d4080c2537f418d43ca0da25f0d7d6631f4f7c97b89dc47"
 
@@ -207,18 +206,51 @@ def test_cli_runs_on_existing_db_and_leaves_a_missing_db_absent(library, tmp_pat
     assert not missing.exists()
 
 
-def test_preserved_size_and_mtime_still_notice_new_ctime(library, tmp_path):
+def test_completed_hash_and_metadata_are_preserved_while_new_paths_are_hashed(library, tmp_path):
+    root, _, engine, sessions = library
+    target = root / "z.mkv"
+    with sessions.begin() as session:
+        add_video(session, "z.mkv")
+    target.write_bytes(b"abc")
+    assert run(library, tmp_path, max_candidates=1).hashed == 1
+    stored = select(models.FileHash.__table__).where(models.FileHash.relative_path == "z.mkv")
+    with engine.connect() as connection:
+        before = connection.execute(stored).one()
+
+    target.write_bytes(b"different contents")
+    os.utime(target, ns=(before.mtime_ns, before.mtime_ns + 1_000_000_000))
+    (root / "a.mkv").write_bytes(b"def")
+    with sessions.begin() as session:
+        add_video(session, "a.mkv")
+
+    assert run(library, tmp_path, max_candidates=1).hashed == 1
+    assert hashes(library)["a.mkv"] == "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34"
+    assert run(library, tmp_path, max_candidates=1).hashed == 0
+    with engine.connect() as connection:
+        assert connection.execute(stored).one() == before
+
+
+def test_a_result_published_during_the_read_is_not_overwritten(library, tmp_path, monkeypatch):
+    from app.tools import hash_catalog
+
     root, _, _, sessions = library
-    target = root / "movie.mkv"
+    (root / "movie.mkv").write_bytes(b"abc")
     with sessions.begin() as session:
         add_video(session, "movie.mkv")
-    target.write_bytes(b"abc")
-    run(library, tmp_path)
-    before = target.stat()
-    target.write_bytes(b"def")
-    os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
-    assert run(library, tmp_path).hashed == 1
-    assert hashes(library)["movie.mkv"] == "cb8379ac2098aa165029e3938a51da0bcecfc008fd6795f401178647f96c5b34"
+    real_read = os.read
+    earlier_digest = "a" * 64
+
+    def publish_during_read(fd, size):
+        data = real_read(fd, size)
+        if data:
+            with sessions.begin() as session:
+                session.add(models.FileHash(relative_path="movie.mkv", sha256=earlier_digest,
+                                            size_bytes=1, mtime_ns=1, ctime_ns=1))
+        return data
+
+    monkeypatch.setattr(hash_catalog.os, "read", publish_during_read)
+    assert run(library, tmp_path).hashed == 0
+    assert hashes(library) == {"movie.mkv": earlier_digest}
 
 
 def test_unavailable_library_stops_without_a_hash(library, tmp_path):

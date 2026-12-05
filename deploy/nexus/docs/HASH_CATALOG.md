@@ -26,11 +26,18 @@ SQLite DB. `user_version` zůstává 9. Spusťte web až po úspěšné migraci
 a ověřte `/health`. Startup kontroluje přesnou množinu tabulek.
 
 Po samostatném schválení spusťte `animedb-hash-catalog.service` jednou a
-zkontrolujte souhrn v journald, odezvu webu, propustnost NAS a stabilitu
-souborových časů přes další běh. Až poté povolte a spusťte
-`animedb-hash-catalog.timer`. Výchozí dávka má měkký rozpočet 30 minut,
-strop 8 MiB/s, 64 kandidátů na skupinu a osm úspěšně hashovaných videí.
-Limity CLI lze přepsat schváleným příkazem služby v Compose.
+zkontrolujte souhrn v journald, odezvu webu a propustnost NAS. Stabilitu
+metadat CIFS ověřte opětovným otevřením malého vzorku bez čtení obsahu.
+Až poté povolte a spusťte `animedb-hash-catalog.timer`. Výchozí dávka má
+měkký rozpočet 30 minut, strop 8 MiB/s, 64 kandidátů v každé ze dvou skupin
+(titulky a videa) a osm úspěšně hashovaných videí. Limity CLI lze přepsat
+schváleným příkazem služby v Compose.
+
+Timer postupně doplňuje hashe evidovaných cest, kterým výsledek chybí.
+Jakmile cesta má uložený SHA-256, další dávky ji vyřadí už v SQLite. Při
+změně souboru na téže cestě zůstane uložený původní hash i jeho metadata.
+Budoucí V7 při importu cíleně ověří jen kandidáty nalezené podle hashe a
+velikosti.
 
 ## Návrat ke starému image
 

@@ -580,10 +580,9 @@ LibreOffice, bez interních NAS cest a technických DB identifikátorů.
 
 ### V6.5-F – Postupný SHA-256 katalog
 
-Perzistentně a po částech počítat SHA-256 všech evidovaných videí, s ověřením
-platnosti po změně souboru a omezenou zátěží NAS a Pi. Při startu se
-nehashuje celá knihovna. Datový model, plán a obnovu průběhu navrhnout před
-implementací. V7 může porovnávat novou dávku s platnými uloženými výsledky.
+Po dávkách a s omezenou zátěží NAS a Pi jednorázově doplnit SHA-256 všech
+evidovaných videí a externích titulků. Worker vybírá pouze cesty bez uloženého
+výsledku. V7 při importu cíleně ověří kandidáty nalezené podle hashe a velikosti.
 Hash katalog je samostatný úkol vedle kontrol identity a hashů E7.
 
 ### V6.5-G – Konsolidace testů

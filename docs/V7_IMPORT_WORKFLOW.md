@@ -30,7 +30,7 @@
 - Žádné fyzické přemístění před vyřešením blokujících otázek a výslovným schválením dokončení.
 - **Bez přepisu existujícího cíle.** Konflikt nebo neschválená duplicita znamená Review/STOP. Legitimní varianty a různé encody nelze zahazovat pouze podle názvu nebo čísla epizody.
 - External Subtitle a Media Check zachovávají dosavadní oddělení technických faktů a ručních rozhodnutí.
-- V6.5 hash katalog je užitečný při detekci exact duplicit, **není však důvod znovu hashovat celou knihovnu při každém V7 importu**. Nová dávka může zpracovat vlastní nové soubory proti již uloženým výsledkům; chybějící hash nesmí být maskován jako shoda. Technické detaily určí návrh V6.5/V7.
+- V7 vypočítá hash nových souborů z dávky a cíleně ověří jen kandidáty nalezené v katalogu V6.5 podle hashe a velikosti. Chybějící nebo neplatný výsledek nedokládá shodu.
 - Import neprovádí automatické odstraňování souborů z `Duplicates`, nenahrazuje potvrzené PRIMARY a nezařazuje neznámé soubory silou.
 - Stav databáze musí rozlišovat **rozpracovaný import** od běžné zařazené knihovny. Při chybě nesmí docházet k tichým ztrátám nebo falešně dokončeným locatorům.
 - Rozsah scanu i fyzických změn je omezen na dávku a kořen `IMPORT`; bez automatického full scanu NASu.

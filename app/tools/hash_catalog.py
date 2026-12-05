@@ -35,7 +35,7 @@ from app.target_planner import import_namespace, relative_locator_safe
 LOG = logging.getLogger(__name__)
 CHUNK_BYTES = 256 * 1024
 MIB = 1024 * 1024
-CURSORS = ("subtitles", "videos", "previous")
+CURSORS = ("subtitles", "videos")
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILES = FileHash.__table__
 CATALOG = union_all(
@@ -51,7 +51,6 @@ PATHS = select(CATALOG.c.relative_path, func.max(CATALOG.c.video).label("video")
 @dataclass
 class BatchResult:
     hashed: int = 0
-    valid: int = 0
     unavailable: int = 0
     changed: int = 0
 
@@ -109,13 +108,13 @@ def _assert_library(root, require_mount):
 
 
 def _page(engine, lane, cursor, limit):
-    query = select(PATHS, FILES.c.sha256, FILES.c.size_bytes, FILES.c.mtime_ns, FILES.c.ctime_ns)
-    query = query.outerjoin(FILES, PATHS.c.relative_path == FILES.c.relative_path)
-    if lane == "previous":
-        query = query.where(FILES.c.relative_path.is_not(None))
-    else:
-        query = query.where(FILES.c.relative_path.is_(None), PATHS.c.video == (lane == "videos"))
-    query = query.order_by(PATHS.c.relative_path).limit(limit)
+    query = (
+        select(PATHS)
+        .outerjoin(FILES, PATHS.c.relative_path == FILES.c.relative_path)
+        .where(FILES.c.relative_path.is_(None), PATHS.c.video == (lane == "videos"))
+        .order_by(PATHS.c.relative_path)
+        .limit(limit)
+    )
     with engine.connect() as connection:
         rows = connection.execute(query.where(PATHS.c.relative_path > cursor)).all()
         if not rows and cursor:
@@ -173,34 +172,32 @@ def _digest(fd, before, rate, stop):
 
 def _store(engine, locator, digest, info, stop):
     size, mtime_ns, ctime_ns = _metadata(info)
-    values = dict(sha256=digest, size_bytes=size, mtime_ns=mtime_ns, ctime_ns=ctime_ns)
-    upsert = insert(FILES).values(relative_path=locator, **values).on_conflict_do_update(
-        index_elements=[FILES.c.relative_path], set_=values)
+    write = insert(FILES).values(
+        relative_path=locator, sha256=digest, size_bytes=size, mtime_ns=mtime_ns, ctime_ns=ctime_ns,
+    ).on_conflict_do_nothing(index_elements=[FILES.c.relative_path])
     with engine.begin() as connection:
         still_catalogued = connection.scalar(
             select(select(CATALOG.c.relative_path).where(CATALOG.c.relative_path == locator).exists()))
-        if stop.is_set() or not still_catalogued:
-            return False
-        connection.execute(upsert)
+        if stop.is_set():
+            return None
+        if not still_catalogued:
+            return "changed"
+        inserted = connection.execute(write).rowcount
         if stop.is_set():
             connection.rollback()
-            return False
-    return True
+            return None
+    return "hashed" if inserted else None
 
 
 def _process(engine, root, row, rate, stop):
     with _open_file(root, row.relative_path) as (fd, before):
-        if row.sha256 and _metadata(before) == (row.size_bytes, row.mtime_ns, row.ctime_ns):
-            return "valid"
         digest = _digest(fd, before, rate, stop)
         if digest is None:
             return None
         with _open_file(root, row.relative_path) as (_, current):
             if _identity(before) != _identity(current):
                 raise FileChanged("Library path was replaced during hashing")
-        if _store(engine, row.relative_path, digest, before, stop):
-            return "hashed"
-    return None if stop.is_set() else "changed"
+        return _store(engine, row.relative_path, digest, before, stop)
 
 
 def _subtitle_size(root, row):
@@ -213,7 +210,7 @@ def _subtitle_size(root, row):
 
 def run_batch(engine, root, state_dir, *, rate_mib=8, budget_seconds=1800,
               max_candidates=64, max_videos=8, require_mount=False, stop=None):
-    """Run one bounded pass. Positions control fairness; results live in SQLite."""
+    """Run one bounded pass over catalogued paths without a stored hash."""
     if (not math.isfinite(rate_mib) or rate_mib <= 0
             or not math.isfinite(budget_seconds) or budget_seconds <= 0
             or max_candidates < 1 or max_videos < 1):
@@ -301,8 +298,8 @@ def main(argv=None):
                     engine, settings.anime_path, state, rate_mib=args.rate_mib,
                     budget_seconds=args.budget_seconds, max_candidates=args.max_candidates,
                     max_videos=args.max_videos, require_mount=settings.require_mount, stop=stop)
-                LOG.info("hashed=%d valid=%d unavailable=%d changed=%d interrupted=%s",
-                         result.hashed, result.valid, result.unavailable, result.changed, stop.is_set())
+                LOG.info("hashed=%d unavailable=%d changed=%d interrupted=%s",
+                         result.hashed, result.unavailable, result.changed, stop.is_set())
             else:
                 if args.state_dir is None:
                     raise ValueError("Schema changes require --state-dir for the stopped installation")
