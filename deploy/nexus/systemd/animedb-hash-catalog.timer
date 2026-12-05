@@ -1,0 +1,9 @@
+[Unit]
+Description=Schedule AnimeDB SHA-256 batches
+
+[Timer]
+OnActiveSec=5min
+OnUnitInactiveSec=15min
+
+[Install]
+WantedBy=timers.target

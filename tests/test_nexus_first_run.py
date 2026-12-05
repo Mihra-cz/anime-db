@@ -54,7 +54,7 @@ def test_first_install_migrates_to_v9_and_restart_preserves_user_data(storage):
             assert connection.scalar(text("PRAGMA integrity_check")) == "ok"
             assert connection.execute(text("PRAGMA foreign_key_check")).all() == []
             assert connection.scalar(text("SELECT count(*) FROM sqlite_schema "
-                                          "WHERE type='table' AND name NOT LIKE 'sqlite_%'")) == 18
+                                          "WHERE type='table' AND name NOT LIKE 'sqlite_%'")) == 19
             connection.execute(text("INSERT INTO videos "
                                     "(relative_path,root_folder,filename,size,mtime_ns) "
                                     "VALUES ('test.mkv','Test','preserved',1,1)"))
@@ -362,3 +362,60 @@ def test_real_application_start_stop_start_on_clean_v9_without_scan(storage, tmp
                 assert client.get("/health").json() == {"status": "ok"}
                 assert client.get("/").status_code == 200
             assert snapshot(data) == before
+
+
+def test_hash_extension_migration_and_rollback_preserve_v9_installation(storage, tmp_path, monkeypatch):
+    from sqlalchemy import MetaData
+    from app.database import Base
+    from app import migrations, models
+
+    old_metadata = MetaData()
+    for table in Base.metadata.sorted_tables:
+        if table.name != "file_hashes":
+            table.to_metadata(old_metadata)
+    first = load_first_run()
+    data, state = storage
+    first.provision(data, state)
+    database = data / "anime.db"
+    with monkeypatch.context() as old_image:
+        old_image.setattr(Base, "metadata", old_metadata)
+        with first.runtime_database(data, state) as url:
+            engine = make_engine(url)
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "INSERT INTO videos (relative_path, root_folder, filename, size, mtime_ns)"
+                    " VALUES ('keep.mkv', 'Title', 'keep.mkv', 3, 10)")
+    original_inode = database.stat().st_ino
+    evidence = snapshot(state)
+    with pytest.raises(first.FirstRunError, match="schema tables differ"):
+        with first.runtime_database(data, state):
+            pytest.fail("A3 DB started before its explicit schema migration")
+    assert migrations.migrate_hash_catalog_schema(engine) is True
+    assert migrations.migrate_hash_catalog_schema(engine) is False
+    with first.runtime_database(data, state):
+        with engine.begin() as connection:
+            connection.execute(models.FileHash.__table__.insert().values(
+                relative_path="keep.mkv", sha256="a" * 64, size_bytes=3, mtime_ns=10, ctime_ns=11))
+            connection.exec_driver_sql("UPDATE videos SET manual_hardsub_cs=1")
+    export = tmp_path / "hashes.jsonl"
+    export.write_text("already exists")
+    with pytest.raises(FileExistsError):
+        migrations.rollback_hash_catalog_schema(engine, export)
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM file_hashes")) == 1
+    out = tmp_path / "saved-hashes.jsonl"
+    migrations.rollback_hash_catalog_schema(engine, out)
+    assert json.loads(out.read_text()) == {
+        "relative_path": "keep.mkv", "sha256": "a" * 64,
+        "size_bytes": 3, "mtime_ns": 10, "ctime_ns": 11}
+    assert database.stat().st_ino == original_inode
+    assert snapshot(state) == evidence
+    with monkeypatch.context() as old_image:
+        old_image.setattr(Base, "metadata", old_metadata)
+        with first.runtime_database(data, state):
+            with engine.connect() as conn:
+                assert conn.scalar(text("PRAGMA user_version")) == 9
+                assert conn.scalar(text("SELECT manual_hardsub_cs FROM videos")) == 1
+                assert conn.scalar(text("PRAGMA integrity_check")) == "ok"
+                assert not conn.execute(text("PRAGMA foreign_key_check")).all()
+    engine.dispose()

@@ -1,0 +1,14 @@
+[Unit]
+Description=AnimeDB incremental SHA-256 catalog
+Requisite=anime-db.service
+Requires=docker.service
+After=docker.service anime-db.service
+PartOf=anime-db.service
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/python3 /usr/local/libexec/anime-db/hash_catalog_service.py
+ExecStop=-/usr/bin/docker stop --time 30 animedb-hash-catalog
+TimeoutStopSec=45
+StandardOutput=journal
+StandardError=journal

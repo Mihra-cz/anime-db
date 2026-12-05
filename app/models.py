@@ -491,6 +491,23 @@ class Artwork(Base):
     __table_args__ = (UniqueConstraint("catalog_title_id", "provider", "external_id", "artwork_type"),)
 
 
+class FileHash(Base):
+    __tablename__ = "file_hashes"
+
+    relative_path: Mapped[str] = mapped_column(Text, primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    mtime_ns: Mapped[int] = mapped_column(Integer, nullable=False)
+    ctime_ns: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint("length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'",
+                        name="ck_file_hash_sha256"),
+        CheckConstraint("size_bytes >= 0", name="ck_file_hash_size"),
+        Index("ix_file_hashes_sha256_size", "sha256", "size_bytes"),
+    )
+
+
 class AudioTrack(Base):
     __tablename__ = "audio_tracks"
     id: Mapped[int] = mapped_column(primary_key=True)

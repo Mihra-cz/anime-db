@@ -42,3 +42,30 @@ def test_missing_control_gid_stops_every_operational_command_at_interpolation(tm
     assert result.returncode!=0
     assert 'ANIMEDB_CONTROL_GID' in result.stderr
     assert 'dedicated host socket group GID' in result.stderr
+
+
+def test_hash_service_uses_approved_image_and_shared_readonly_media(tmp_path):
+    from types import SimpleNamespace
+    from deploy.nexus.hash_catalog_service import worker_command
+
+    argv, env = command(tmp_path, control=True)
+    override = tmp_path / "compose.v6.yaml"
+    override.write_text(override.read_text() +
+                        "  hash-catalog:\n    image: anime-db:v6-db40987\n")
+    deployment = SimpleNamespace(project_directory=tmp_path, env_file=tmp_path / ".env",
+                                 project_name="anime-db",
+                                 files=(ROOT / "compose.yaml",
+                                        ROOT / "service-edge/compose.edge.yaml", override))
+    config = {"image": "anime-db:v6-db40987", "uid": 1000, "gid": 1000}
+
+    def render(args):
+        return subprocess.check_output(args, text=True, env=env, timeout=15)
+
+    launch = worker_command(deployment, config, run=render)
+    assert launch[-9:] == ["run", "--rm", "--no-deps", "-T", "--pull", "never",
+                           "--name", "animedb-hash-catalog", "hash-catalog"]
+    override.write_text(override.read_text().replace(
+        "  hash-catalog:\n    image: anime-db:v6-db40987",
+        "  hash-catalog:\n    image: anime-db:nexus"))
+    with pytest.raises(ValueError, match="image"):
+        worker_command(deployment, config, run=render)

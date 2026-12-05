@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
+import os
 
 from sqlalchemy import inspect, select, text
 from sqlalchemy.orm import Session, selectinload
@@ -36,6 +38,7 @@ from .hierarchy_assignment import preserved_membership_title
 from .title_locator_migration import migrate_title_locator_persistence
 
 from .models import (
+    FileHash,
     CatalogCollection, CatalogTitle, ExternalSubtitle, ExternalTitleLink,
     InternalSubtitle, PhysicalLayoutChoice, PhysicalNamingChoice, TitleMetadata, Video, VideoVariantGroup,
 )
@@ -942,3 +945,69 @@ def migrate_schema_at_startup(engine) -> bool:
         PhysicalLayoutChoice.__table__.create(connection, checkfirst=True)
     migrate_title_locator_persistence(engine, mark_version=True)
     return True
+
+
+
+def _check_hash_extension(connection) -> bool:
+    if connection.dialect.name != "sqlite" or connection.exec_driver_sql(
+        "PRAGMA user_version"
+    ).scalar() != 9:
+        raise ValueError("Hash extension requires an existing SQLite v9 database")
+    table = FileHash.__table__
+    schema = inspect(connection)
+    tables = set(schema.get_table_names())
+    baseline = set(Base.metadata.tables) - {table.name}
+    if tables - {table.name} != baseline:
+        raise ValueError("Unexpected SQLite v9 table set")
+    if table.name not in tables:
+        return False
+
+    columns = schema.get_columns(table.name)
+    indexes = schema.get_indexes(table.name)
+    if ([col["name"] for col in columns] != list(table.columns.keys())
+            or schema.get_pk_constraint(table.name)["constrained_columns"] != ["relative_path"]
+            or not any(index["name"] == "ix_file_hashes_sha256_size"
+                       and index["column_names"] == ["sha256", "size_bytes"]
+                       and not index["unique"] for index in indexes)):
+        raise ValueError("Unexpected hash extension schema")
+    return True
+
+
+def _check_hash_migration_integrity(connection) -> None:
+    if (connection.exec_driver_sql("PRAGMA integrity_check").scalars().all() != ["ok"]
+            or connection.exec_driver_sql("PRAGMA foreign_key_check").first() is not None):
+        raise ValueError("SQLite integrity or foreign key check failed")
+
+
+@protected_writer
+def migrate_hash_catalog_schema(engine) -> bool:
+    """Install the optional v9 extension in place before starting the new image."""
+    with engine.begin() as connection:
+        _check_hash_migration_integrity(connection)
+        if _check_hash_extension(connection):
+            return False
+        FileHash.__table__.create(connection)
+        _check_hash_migration_integrity(connection)
+        return True
+
+
+@protected_writer
+def rollback_hash_catalog_schema(engine, export_path) -> None:
+    """Durably export only the hash rows before dropping the extension."""
+    table = FileHash.__table__
+    with engine.begin() as connection:
+        _check_hash_migration_integrity(connection)
+        if not _check_hash_extension(connection):
+            raise ValueError("Hash extension is absent")
+        with export_path.open("x", encoding="utf-8") as output:
+            for row in connection.execute(select(table).order_by(table.c.relative_path)).mappings():
+                output.write(json.dumps(dict(row)) + "\n")
+            output.flush()
+            os.fsync(output.fileno())
+        directory = os.open(export_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        table.drop(connection)
+        _check_hash_migration_integrity(connection)

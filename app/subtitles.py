@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 SUBTITLE_EXTENSIONS = {".srt", ".ass", ".ssa", ".vtt"}
+VOBSUB_EXTENSIONS = {".idx", ".sub"}
 SUBTITLE_LANGUAGE_SUFFIXES = frozenset({
     "cs", "cz", "cze", "ces", "sk", "slk", "slo", "en", "eng",
     "de", "deu", "ger", "fr", "fra", "fre", "es", "spa",
@@ -16,7 +17,7 @@ SK_WORDS = {"aby", "ale", "áno", "budem", "by som", "čo", "dobre", "keď", "kt
 
 
 def subtitle_match_kind(video: Path, subtitle: Path) -> str | None:
-    if subtitle.suffix.lower() not in SUBTITLE_EXTENSIONS:
+    if subtitle.suffix.lower() not in (SUBTITLE_EXTENSIONS | VOBSUB_EXTENSIONS):
         return None
     video_stem = video.stem.casefold()
     subtitle_stem = subtitle.stem.casefold()

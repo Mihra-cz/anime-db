@@ -49,7 +49,7 @@ from app.models import (
 from app.numbering import recalculate_collection_numbering
 from app.probe import ProbeError, probe_video
 from app.subtitle_review import relative_path_rejected_video_ids, transfer_rejected_video_ids
-from app.subtitles import SUBTITLE_EXTENSIONS, read_and_detect, safe_subtitle_matches
+from app.subtitles import SUBTITLE_EXTENSIONS, VOBSUB_EXTENSIONS, read_and_detect, safe_subtitle_matches
 from app.video_variants import (
     assign_video_catalog_title,
     reconcile_video_catalog_title,
@@ -118,10 +118,17 @@ def iter_external_subtitles(root: Path):
             if d.casefold() not in IGNORED_DIRECTORIES and not d.startswith(".")
             and not import_namespace((Path(current) / d).relative_to(root).as_posix())
         )
+        vobsub = defaultdict(list)
         for filename in sorted(files):
             path = Path(current) / filename
-            if path.suffix.lower() in SUBTITLE_EXTENSIONS:
+            extension = path.suffix.lower()
+            if extension in SUBTITLE_EXTENSIONS:
                 yield path
+            elif extension in VOBSUB_EXTENSIONS:
+                vobsub[path.stem.casefold()].append(path)
+        for pair in vobsub.values():
+            if len(pair) == 2 and {p.suffix.lower() for p in pair} == VOBSUB_EXTENSIONS:
+                yield from pair
 
 
 def is_on_mounted_source(root: Path) -> bool:
@@ -224,7 +231,7 @@ def _sync_external_subtitles(
 
     for path in physical_paths:
         relative_path = path.relative_to(library_root).as_posix()
-        language = read_and_detect(path)
+        language = read_and_detect(path) if path.suffix.lower() in SUBTITLE_EXTENSIONS else "unknown"
         data = {
             "relative_path": relative_path,
             "filename": path.name,

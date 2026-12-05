@@ -62,3 +62,45 @@ services:
         target: /artwork
         bind:
           create_host_path: false
+
+  hash-catalog:
+    # The approved release override pins both app and hash-catalog to one image.
+    image: anime-db:nexus
+    profiles: [hash-catalog]
+    platform: linux/arm64
+    user: "${ANIMEDB_UID:-1000}:${ANIMEDB_GID:-1000}"
+    working_dir: /app
+    entrypoint: [python, -m, app.tools.hash_catalog, --state-dir, /state]
+    command: [--once]
+    environment:
+      DATABASE_URL: sqlite:///file:///data/anime.db?mode=rw&uri=true
+      ANIME_PATH: /media/anime
+      REQUIRE_MOUNT: "true"
+    cpus: 0.5
+    cpu_shares: 128
+    network_mode: none
+    restart: "no"
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - type: bind
+        source: /mnt/nas-anime
+        target: /media/anime
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rprivate
+      - type: bind
+        source: /srv/nexus/appdata/anime-db/db
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/nexus/appdata/anime-db/state
+        target: /state
+        bind:
+          create_host_path: false
