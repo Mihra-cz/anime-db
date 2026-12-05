@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Úplnost knihovny · AnimeDB{% endblock %}
+{% block content %}
+<header class="heading">
+  <h1>Úplnost knihovny</h1>
+</header>
+
+<form class="panel search-form" method="get" action="/completeness">
+  <input class="search-input" type="search" name="q" maxlength="200" value="{{ result.query }}"
+         aria-label="Hledat anime nebo část" placeholder="Hledat anime nebo část…">
+  <button type="submit">Hledat</button>
+</form>
+<p>Nalezeno částí <strong>{{ result.total }}</strong></p>
+
+<section class="panel">
+  <div class="table-wrap">
+    <table class="responsive-cards episode-table">
+      <thead>
+        <tr><th>Anime / část</th><th>Očekáváno</th><th>Máme ověřených</th><th>Chybějící video</th><th>CZ/SK</th><th>Kontrola</th></tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td data-label="Anime / část" class="card-primary">
+            <strong><a href="/titles/{{ row.title_id }}">{{ row.name }}</a></strong>
+            <small>{{ row.scope }}{% if row.part_name != row.name %} · {{ row.part_name }}{% endif %}</small>
+          </td>
+          <td data-label="Očekáváno">{{ row.expected if row.expected is not none else 'Neznámé' }}</td>
+          <td data-label="Máme ověřených">{{ row.available }}</td>
+          <td data-label="Chybějící video">
+            {% if row.missing is none %}Nelze určit
+            {% elif row.missing %}<strong class="status-badge severity-error">{{ row.missing|join(', ') }}</strong>
+            {% else %}Žádné{% endif %}
+          </td>
+          <td data-label="CZ/SK">
+            {% if row.available %}
+              <span>{{ row.czsk_available }} s CZ/SK</span>
+              {% if row.czsk_missing %}<small>{{ row.czsk_missing }} bez CZ/SK</small>{% endif %}
+              {% if row.czsk_uncertain %}<small>{{ row.czsk_uncertain }} s nejistým jazykem nebo kompatibilitou</small>{% endif %}
+            {% endif %}
+            <small><a href="/media-check/titles/{{ row.title_id }}">Kontrola médií</a></small>
+          </td>
+          <td data-label="Kontrola" class="card-wide">
+            {% if row.review %}
+              <span class="status-badge severity-warning">Vyžaduje kontrolu</span>
+              <small>{{ row.review[0] }}</small>
+              {% if row.review|length > 1 %}
+                <details><summary>Další důvody</summary><ul>
+                  {% for reason in row.review[1:] %}<li>{{ reason }}</li>{% endfor %}
+                </ul></details>
+              {% endif %}
+              {% if row.hierarchy_review %}<small><a href="/hierarchy-review/{{ row.collection_id }}">Kontrola hierarchie</a></small>{% endif %}
+              {% if row.metadata_review %}<small><a href="/metadata-review/{{ row.title_id }}">Kontrola metadat</a></small>{% endif %}
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+      {% else %}
+        <tr><td colspan="6">Nebyla nalezena žádná sezóna ani část.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% if result.total_pages > 1 %}
+<nav class="media-pagination" aria-label="Stránkování úplnosti knihovny">
+  {% if previous_url %}<a class="button-secondary" href="{{ previous_url }}">← Předchozí</a>{% endif %}
+  <span>Stránka {{ result.page }} z {{ result.total_pages }}</span>
+  {% if next_url %}<a class="button-secondary" href="{{ next_url }}">Další →</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

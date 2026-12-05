@@ -15,6 +15,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload, selectinload
 
+from .completeness import load_completeness_page
 from .video_paths import current_physical_filename
 from .catalog import (
     AudioLanguageTrack,
@@ -2638,6 +2639,23 @@ def create_app(settings: Settings | None = None, *, maintenance=None) -> FastAPI
         })
         response.status_code = status_code
         return response
+
+    @app.get("/completeness", response_class=HTMLResponse)
+    def completeness(request: Request, q: str = "", page: int = 1):
+        with sessions() as session:
+            result = load_completeness_page(
+                session, query=q, page=page, preference=get_preferred_title_language(request),
+            )
+
+        def page_url(number: int) -> str:
+            return f"/completeness?{urlencode({'q': result.query, 'page': number})}"
+
+        return templates.TemplateResponse(request, "completeness.html", {
+            "result": result,
+            "rows": result.rows,
+            "previous_url": page_url(result.page - 1) if result.page > 1 else None,
+            "next_url": page_url(result.page + 1) if result.page < result.total_pages else None,
+        })
 
     @app.get("/media-check", response_class=HTMLResponse)
     def media_check(

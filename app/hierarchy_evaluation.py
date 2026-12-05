@@ -467,7 +467,9 @@ def evaluate_collection_hierarchy(
             if title.id is not None
             else transient_title_videos.get(id(title), [])
         )
-        summary = summarize_title_numbering(title_videos, title)
+        summary = summarize_title_numbering(
+            title_videos, title, include_gaps=include_complete_numbering,
+        )
 
         if not summary.supplemental:
             for video in title_videos:

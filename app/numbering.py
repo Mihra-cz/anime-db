@@ -1668,6 +1668,7 @@ def effective_video_numbering(
 def summarize_title_numbering(
     videos: list[Video], title: CatalogTitle | None = None,
     *, detections: Mapping[Video, EpisodeNumberDetection] | None = None,
+    include_gaps: bool = True,
 ) -> TitleNumberingSummary:
     resolved_detections = detections or {
         video: detect_episode_number(video.filename) for video in videos
@@ -1717,7 +1718,7 @@ def summarize_title_numbering(
     episode_max = max(unique_values) if unique_values else None
     gaps = tuple(
         sorted(set(range(episode_min, episode_max + 1)) - unique_values)
-    ) if episode_min is not None and episode_max is not None else ()
+    ) if include_gaps and episode_min is not None and episode_max is not None else ()
     # Reuse the already-built logical partitions.  Calling the public duplicate
     # resolver here used to partition the same title a second time, doubling
     # parser and LogicalEpisodeIdentity work on every catalog/review summary.
