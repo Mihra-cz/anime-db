@@ -40,6 +40,14 @@ RUN --mount=type=bind,from=app-build,source=/wheel,target=/wheel --network=none 
 COPY deploy/nexus/preflight.py /usr/local/libexec/anime-db/nexus_preflight.py
 COPY deploy/nexus/first_run.py /usr/local/libexec/anime-db/nexus_first_run.py
 
+ARG APP_BUILD_SHA=""
+LABEL org.opencontainers.image.revision="${APP_BUILD_SHA}"
+RUN case "$APP_BUILD_SHA" in \
+      "") ;; \
+      *[!0-9a-f]*) exit 1 ;; \
+      *) test "${#APP_BUILD_SHA}" -eq 40 && printf '%s\n' "$APP_BUILD_SHA" > /app/.build-sha ;; \
+    esac
+
 USER animedb
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

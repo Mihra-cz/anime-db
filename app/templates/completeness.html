@@ -15,14 +15,14 @@
 </form>
 <p>Nalezeno částí <strong>{{ result.total }}</strong></p>
 
-<section class="panel">
+{% macro table(section, empty_message, page_url, pagination_label) %}
   <div class="table-wrap">
     <table class="responsive-cards episode-table">
       <thead>
         <tr><th>Anime / část</th><th>Očekáváno</th><th>Máme ověřených</th><th>Chybějící video</th><th>CZ/SK</th><th>Kontrola</th></tr>
       </thead>
       <tbody>
-      {% for row in rows %}
+      {% for row in section.rows %}
         <tr>
           <td data-label="Anime / část" class="card-primary">
             <strong><a href="/titles/{{ row.title_id }}">{{ row.name }}</a></strong>
@@ -37,7 +37,8 @@
                 <form class="inline-form" method="post" action="/completeness/collections/{{ row.collection_id }}/decision">
                   <input type="hidden" name="authority" value="{{ row.collection_authority }}">
                   <input type="hidden" name="q" value="{{ result.query }}">
-                  <input type="hidden" name="page" value="{{ result.page }}">
+                  <input type="hidden" name="page" value="{{ result.other.page }}">
+                  <input type="hidden" name="missing_page" value="{{ result.missing.page }}">
                   <label>Rozhodnutí pro kolekci
                     <select name="state">
                       {% for value, label in collection_options.items() %}<option value="{{ value }}"{% if choice == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
@@ -55,7 +56,7 @@
             {% elif row.missing %}<strong class="status-badge severity-error">{{ row.missing|join(', ') }}</strong>
             {% else %}Žádné{% endif %}
             {% if row.authority and decisions_installed %}
-              <small><a href="{{ episode_editor_url(row.title_id, result.query, result.page) }}">Pracovní stavy ({{ row.missing_count }})</a></small>
+              <small><a href="{{ episode_editor_url(row.title_id, result.query, result.other.page, missing_page=result.missing.page) }}">Pracovní stavy ({{ row.missing_count }})</a></small>
             {% endif %}
           </td>
           <td data-label="CZ/SK">
@@ -81,17 +82,27 @@
           </td>
         </tr>
       {% else %}
-        <tr><td colspan="6">Nebyla nalezena žádná sezóna ani část.</td></tr>
+        <tr><td colspan="6">{{ empty_message }}</td></tr>
       {% endfor %}
       </tbody>
     </table>
   </div>
-</section>
-{% if result.total_pages > 1 %}
-<nav class="media-pagination" aria-label="Stránkování úplnosti knihovny">
-  {% if previous_url %}<a class="button-secondary" href="{{ previous_url }}">← Předchozí</a>{% endif %}
-  <span>Stránka {{ result.page }} z {{ result.total_pages }}</span>
-  {% if next_url %}<a class="button-secondary" href="{{ next_url }}">Další →</a>{% endif %}
-</nav>
-{% endif %}
+  {% if section.total_pages > 1 %}
+  <nav class="media-pagination" aria-label="{{ pagination_label }}">
+    {% if section.page > 1 %}<a class="button-secondary" href="{{ page_url(section.page - 1) }}">← Předchozí</a>{% endif %}
+    <span>Stránka {{ section.page }} z {{ section.total_pages }}</span>
+    {% if section.page < section.total_pages %}<a class="button-secondary" href="{{ page_url(section.page + 1) }}">Další →</a>{% endif %}
+  </nav>
+  {% endif %}
+{% endmacro %}
+
+<details class="panel completeness-section" id="missing-episodes" open>
+  <summary>Chybějící epizody <span class="completeness-section-count">({{ result.missing.total }})</span></summary>
+  {{ table(result.missing, 'Žádné prokazatelně chybějící epizody.', missing_page_url, 'Stránkování nekompletních částí') }}
+</details>
+
+<details class="panel completeness-section" id="other-parts"{% if other_open %} open{% endif %}>
+  <summary>Ostatní části knihovny <span class="completeness-section-count">({{ result.other.total }})</span></summary>
+  {{ table(result.other, 'Nebyla nalezena žádná další část.', other_page_url, 'Stránkování ostatních částí') }}
+</details>
 {% endblock %}

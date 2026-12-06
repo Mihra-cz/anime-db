@@ -10,7 +10,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import selectinload
 
 from .catalog import normalize_search_query
-from .completeness import CompletenessRow, load_completeness_page
+from .completeness import CompletenessRow, load_completeness_page, load_completeness_title
 from .completeness_decisions import (
     COLLECTION_DECISIONS, EPISODE_DECISIONS, collection_authority, decisions_installed,
     load_collection_decisions, load_episode_decisions, save_decision,
@@ -29,14 +29,22 @@ STATUS_LABELS = {
 }
 
 
-def _index_url(q: str, page: int) -> str:
-    return "/completeness?" + urlencode({"q": normalize_search_query(q), "page": max(page, 1)})
+def _index_url(q: str, page: int | None, missing_page: int = 1) -> str:
+    params: dict[str, str | int] = {"q": normalize_search_query(q)}
+    if page is not None:
+        params["page"] = max(page, 1)
+    if missing_page > 1:
+        params["missing_page"] = missing_page
+    return "/completeness?" + urlencode(params)
 
 
-def _editor_url(title_id: int, q: str, page: int, episode_page: int = 1) -> str:
-    return f"/completeness/titles/{title_id}/episodes?" + urlencode({
-        "q": normalize_search_query(q), "page": max(page, 1), "episode_page": max(episode_page, 1),
-    })
+def _editor_url(
+    title_id: int, q: str, page: int, episode_page: int = 1, missing_page: int = 1,
+) -> str:
+    params = {"q": normalize_search_query(q), "page": max(page, 1), "episode_page": max(episode_page, 1)}
+    if missing_page > 1:
+        params["missing_page"] = missing_page
+    return f"/completeness/titles/{title_id}/episodes?" + urlencode(params)
 
 
 def _episode_page(row: CompletenessRow, page: int) -> tuple[int, int, tuple[int, ...]]:
@@ -73,12 +81,10 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
         # SQLite integer keys are signed 64-bit, including invalid URL inputs.
         if not 1 <= title_id < 2**63:
             raise HTTPException(404, "Část nebyla nalezena.")
-        result = load_completeness_page(
-            session, query="", page=1, preference=preference(request), title_id=title_id,
-        )
-        if not result.rows:
+        row = load_completeness_title(session, title_id, preference(request))
+        if row is None:
             raise HTTPException(404, "Část nebyla nalezena.")
-        return result.rows[0]
+        return row
 
     @contextmanager
     def write_session(request):
@@ -97,9 +103,11 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
             raise
 
     @app.get("/completeness", response_class=HTMLResponse)
-    def completeness(request: Request, q: str = "", page: int = 1):
+    def completeness(request: Request, q: str = "", page: int | None = None, missing_page: int = 1):
         with sessions() as session:
-            result = load_completeness_page(session, query=q, page=page, preference=preference(request))
+            result = load_completeness_page(
+                session, query=q, page=page or 1, missing_page=missing_page, preference=preference(request),
+            )
             installed = decisions_installed(session)
             decisions = load_collection_decisions(
                 session, {row.collection_id: row.collection_authority for row in result.rows},
@@ -112,12 +120,16 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
             "collection_decisions": decisions,
             "collection_options": COLLECTION_DECISIONS,
             "episode_editor_url": _editor_url,
-            "previous_url": _index_url(result.query, result.page - 1) if result.page > 1 else None,
-            "next_url": _index_url(result.query, result.page + 1) if result.page < result.total_pages else None,
+            "other_open": page is not None,
+            "other_page_url": lambda number: _index_url(result.query, number, result.missing.page) + "#other-parts",
+            "missing_page_url": lambda number: _index_url(result.query, result.other.page if page is not None else None, number) + "#missing-episodes",
         })
 
     @app.get("/completeness/titles/{title_id}/episodes", response_class=HTMLResponse)
-    def episode_editor(request: Request, title_id: int, q: str = "", page: int = 1, episode_page: int = 1):
+    def episode_editor(
+        request: Request, title_id: int, q: str = "", page: int = 1,
+        episode_page: int = 1, missing_page: int = 1,
+    ):
         with sessions() as session:
             row = load_row(session, request, title_id)
             installed = decisions_installed(session)
@@ -130,16 +142,17 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
             "row": row, "numbers": numbers, "decisions": decisions,
             "options": EPISODE_DECISIONS, "status_labels": STATUS_LABELS,
             "decisions_installed": installed, "q": normalize_search_query(q), "page": max(1, page),
-            "episode_page": current, "total_pages": total, "back_url": _index_url(q, page),
-            "previous_url": _editor_url(title_id, q, page, current - 1) if current > 1 else None,
-            "next_url": _editor_url(title_id, q, page, current + 1) if current < total else None,
+            "episode_page": current, "total_pages": total, "missing_page": max(1, missing_page),
+            "back_url": _index_url(q, page, missing_page),
+            "previous_url": _editor_url(title_id, q, page, current - 1, missing_page) if current > 1 else None,
+            "next_url": _editor_url(title_id, q, page, current + 1, missing_page) if current < total else None,
         })
 
     @app.post("/completeness/titles/{title_id}/episodes")
     def decide_episode(
         request: Request, title_id: int, number: int = Form(...),
         state: str = Form(...), authority: str = Form(...), q: str = Form(""),
-        page: int = Form(1), episode_page: int = Form(1),
+        page: int = Form(1), episode_page: int = Form(1), missing_page: int = Form(1),
     ):
         if state not in EPISODE_DECISIONS or number <= 0:
             raise HTTPException(400, "Neplatné číslo epizody nebo pracovní stav.")
@@ -153,12 +166,12 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
             )
         # The path uses the catalogue row just validated in this transaction,
         # never the submitted path value; user input stays in the query string.
-        return RedirectResponse(_editor_url(row.title_id, q, page, episode_page), status_code=303)
+        return RedirectResponse(_editor_url(row.title_id, q, page, episode_page, missing_page), status_code=303)
 
     @app.post("/completeness/collections/{collection_id}/decision")
     def decide_collection(
         request: Request, collection_id: int, state: str = Form(...),
-        authority: str = Form(...), q: str = Form(""), page: int = Form(1),
+        authority: str = Form(...), q: str = Form(""), page: int = Form(1), missing_page: int = Form(1),
     ):
         if state not in COLLECTION_DECISIONS:
             raise HTTPException(400, "Neplatné rozhodnutí kolekce.")
@@ -178,4 +191,4 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
                 session, collection_id=collection_id, title_id=0,
                 episode_number=0, authority=authority, state=state,
             )
-        return RedirectResponse(_index_url(q, page), status_code=303)
+        return RedirectResponse(_index_url(q, page, missing_page), status_code=303)

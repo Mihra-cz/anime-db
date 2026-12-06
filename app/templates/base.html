@@ -16,5 +16,9 @@
     <span class="site-context">read-only katalog knihovny</span>
   </header>
   <main class="{% block main_class %}content-shell{% endblock %}">{% block content %}{% endblock %}</main>
+  <footer class="site-footer content-shell">
+    <span>AnimeDB V6.5 · Build {% if build_revision %}<code title="{{ build_revision }}">{{ build_revision[:7] }}</code>{% else %}Neznámé{% endif %}</span>
+    <span>Nginx <span id="animedb-nginx-version">Neznámé</span></span>
+  </footer>
 </body>
 </html>

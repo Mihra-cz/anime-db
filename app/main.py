@@ -12,10 +12,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import joinedload, selectinload
 
+from .build_info import read_build_revision
+from .completeness import completeness_inventory, completeness_summary, install_completeness_cache
 from .completeness_web import install_completeness_routes
+from .library_status import hash_progress
 from .video_paths import current_physical_filename
 from .catalog import (
     AudioLanguageTrack,
@@ -309,6 +312,7 @@ def get_preferred_title_language(request: Request) -> str:
 def _template_preferences(request: Request) -> dict:
     query = request.url.query
     return {
+        "build_revision": getattr(request.app.state, "build_revision", None),
         "title_name_preference": get_preferred_title_language(request),
         "title_name_preference_labels": TITLE_NAME_PREFERENCE_LABELS,
         "preference_return_to": request.url.path + (f"?{query}" if query else ""),
@@ -1129,6 +1133,8 @@ def create_app(settings: Settings | None = None, *, maintenance=None) -> FastAPI
     if maintenance is not None:
         app.add_middleware(MaintenanceMiddleware, maintenance=maintenance)
     app.state.settings = settings
+    app.state.build_revision = read_build_revision()
+    install_completeness_cache(engine)
     app.state.sessions = sessions
     app.state.metadata_provider = AniListProvider(settings.metadata_request_timeout_seconds)
     install_naming_review_routes(app, templates, sessions, safe_local_redirect_target, local_redirect_response)
@@ -1222,7 +1228,22 @@ def create_app(settings: Settings | None = None, *, maintenance=None) -> FastAPI
                 )
                 folder_stats[key] = folder_stats.get(key, 0) + 1
             _add_video(totals, video, separate_films=True, status=status)
+        completeness_status = hashing_status = None
+        try:
+            with sessions() as session:
+                completeness_status = completeness_summary(
+                    completeness_inventory(session, get_preferred_title_language(request)),
+                )
+        except SQLAlchemyError:
+            logger.warning("Completeness summary is unavailable", exc_info=True)
+        try:
+            with sessions() as session:
+                hashing_status = hash_progress(session)
+        except SQLAlchemyError:
+            logger.warning("SHA-256 progress is unavailable", exc_info=True)
         return templates.TemplateResponse(request, "index.html", {
+            "completeness_summary": completeness_status,
+            "hash_progress": hashing_status,
             "collections": collection_rows,
             "hierarchy_statuses": hierarchy_statuses,
             "naming_badges": naming_badges,

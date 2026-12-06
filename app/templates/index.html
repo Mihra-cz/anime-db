@@ -39,4 +39,29 @@
   {% for name, data in folders %}<tr><td data-label="Složka" class="card-primary">{% if name == '.' %}<a href="{{ url_for('root_videos') }}">Videa v kořeni knihovny</a><small>Fyzicky v rootu: {{ data.total }} · logicky zařazeno: {{ data.get('logical_assigned', 0) }} · nezařazeno: {{ data.get('logical_unassigned', 0) }}</small>{% else %}<a href="{{ url_for('folder_detail', folder=name) }}">{{ name }}</a>{% endif %}</td><td data-label="Celkem">{{ data.total }}</td><td data-label="Epizody">{{ data.episodes }}</td><td data-label="Bonusy">{{ data.bonus }}</td><td data-label="CZ">{{ data.cs }}</td><td data-label="SK">{{ data.sk }}</td><td data-label="CZ/SK">{{ data.translated }}</td><td data-label="Bez CZ/SK">{{ data.missing }}</td><td data-label="Neznámé">{{ data.unknown }}</td></tr>
 {% else %}<tr><td colspan="9">Databáze je prázdná. Spusťte první sken.</td></tr>{% endfor %}
 </tbody></table></div></section>
+<section class="panel library-status" aria-labelledby="library-status-title">
+  <h2 id="library-status-title">Stav AnimeDB</h2>
+  <div class="library-status-items">
+    <div>
+      <h3>SHA-256 · Videa</h3>
+      {% if hash_progress %}
+        <p>{{ hash_progress.videos_done }} / {{ hash_progress.videos_total }}{% if hash_progress.video_percent is not none %} · {{ hash_progress.video_percent }} %{% endif %} · {{ hash_progress.label }}</p>
+        <progress value="{{ hash_progress.videos_done }}" max="{{ hash_progress.videos_total or 1 }}" aria-label="Dokončené SHA-256 videí"></progress>
+        <small>Externí titulky {{ hash_progress.subtitles_done }} / {{ hash_progress.subtitles_total }}</small>
+      {% else %}
+        <p>Nedostupné</p>
+      {% endif %}
+    </div>
+    <div>
+      <h3><a href="/completeness">Úplnost knihovny</a></h3>
+      {% if completeness_summary %}
+        <p>Chybí <strong>{{ completeness_summary.episodes_missing }}</strong> epizod</p>
+        <small><strong>{{ completeness_summary.incomplete_parts }}</strong> nekompletních částí ·
+          <strong>{{ completeness_summary.review_parts }}</strong> částí k ověření</small>
+      {% else %}
+        <p>Nedostupné</p>
+      {% endif %}
+    </div>
+  </div>
+</section>
 {% endblock %}

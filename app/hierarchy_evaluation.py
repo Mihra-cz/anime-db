@@ -45,7 +45,7 @@ from .numbering import (
     is_confirmed_duplicate,
     collapses_into_duplicate_primary,
     recalculate_collection_numbering,
-    summarize_title_numbering,
+    summarize_title_numbering, title_numbering_is_supplemental,
     unresolved_duplicate_groups,
 )
 from .structural_inference import (
@@ -467,11 +467,7 @@ def evaluate_collection_hierarchy(
             if title.id is not None
             else transient_title_videos.get(id(title), [])
         )
-        summary = summarize_title_numbering(
-            title_videos, title, include_gaps=include_complete_numbering,
-        )
-
-        if not summary.supplemental:
+        if not title_numbering_is_supplemental(title, title_videos):
             for video in title_videos:
                 if collapses_into_duplicate_primary(
                     video, known_videos=known_videos,
@@ -508,17 +504,18 @@ def evaluate_collection_hierarchy(
                         target_videos=(video,),
                     )
 
-            if include_complete_numbering and summary.gaps:
-                missing = ", ".join(f"E{number}" for number in summary.gaps)
-                add_issue(
-                    HierarchyIssueCode.NUMBERING_GAP,
-                    f"V canonical řadě chybí {missing}.",
-                    HierarchyIssueScope.CATALOG_TITLE,
-                    blocking=True,
-                    title=title,
-                )
-
             if include_complete_numbering:
+                summary = summarize_title_numbering(title_videos, title)
+                if summary.gaps:
+                    missing = ", ".join(f"E{number}" for number in summary.gaps)
+                    add_issue(
+                        HierarchyIssueCode.NUMBERING_GAP,
+                        f"V canonical řadě chybí {missing}.",
+                        HierarchyIssueScope.CATALOG_TITLE,
+                        blocking=True,
+                        title=title,
+                    )
+
                 represented_duplicate_numbers: set[int] = set()
                 for group in unresolved_duplicate_groups(title_videos):
                     group_title = _common_catalog_title(group.videos) or title

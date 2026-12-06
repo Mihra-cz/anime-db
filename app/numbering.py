@@ -1665,6 +1665,13 @@ def effective_video_numbering(
     )
 
 
+def title_numbering_is_supplemental(title: CatalogTitle | None, videos: list[Video]) -> bool:
+    return bool(
+        title is not None and title.effective_part_type in SUPPLEMENTAL_PART_TYPES
+        and not any(video.content_type_manual == "episode" for video in videos)
+    )
+
+
 def summarize_title_numbering(
     videos: list[Video], title: CatalogTitle | None = None,
     *, detections: Mapping[Video, EpisodeNumberDetection] | None = None,
@@ -1673,10 +1680,7 @@ def summarize_title_numbering(
     resolved_detections = detections or {
         video: detect_episode_number(video.filename) for video in videos
     }
-    supplemental = bool(
-        title is not None and title.effective_part_type in SUPPLEMENTAL_PART_TYPES
-        and not any(video.content_type_manual == "episode" for video in videos)
-    )
+    supplemental = title_numbering_is_supplemental(title, videos)
     states = [
         effective_video_numbering(
             video, title,

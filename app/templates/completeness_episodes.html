@@ -29,6 +29,7 @@
             <input type="hidden" name="number" value="{{ number }}">
             <input type="hidden" name="q" value="{{ q }}">
             <input type="hidden" name="page" value="{{ page }}">
+            <input type="hidden" name="missing_page" value="{{ missing_page }}">
             <input type="hidden" name="episode_page" value="{{ episode_page }}">
             {% set choice = decisions.get(number, 'undecided') %}
             <select name="state" aria-label="Pracovní stav E{{ '%02d'|format(number) }}">

@@ -295,7 +295,7 @@ if test -n "$STAGE_STATUS"; then
 fi
 
 sudo -- /usr/bin/docker build --build-arg "APP_UID=$APP_UID" \
-  --build-arg "APP_GID=$APP_GID" \
+  --build-arg "APP_GID=$APP_GID" --build-arg "APP_BUILD_SHA=$NEW_SHA" \
   -t "$NEW_IMAGE" "$STAGE"
 sudo -- /usr/bin/docker image inspect "$NEW_IMAGE" --format '{{.Id}}'
 echo "BLOK B: OK"
@@ -309,6 +309,19 @@ schváleného plného SHA, čistý pracovní strom i index. Odmítá všechny ne
 soubory včetně Git-ignorovaných: `.gitignore` neurčuje Docker build context.
 Jakýkoli nesoulad nebo chyba Git příkazu ukončí blok B před buildem díky
 `set -euo pipefail`; kontrola žádné soubory neodstraňuje ani neopravuje.
+
+U releasu s verzovací patičkou ověřte, že OCI label
+`org.opencontainers.image.revision` a soubor `/app/.build-sha` ve stejném
+image odpovídají přesnému schválenému SHA checkoutu. Prázdný argument
+lokálního buildu zobrazí `Neznámé`.
+
+Při nasazení D4 zahrňte změnu `service-edge/nginx.conf` a servisního HTML
+do review nové Approved V2 generace. Ověřte podporu `http_sub_module` v
+připnutém edge image a konfiguraci pomocí `nginx -t`. Spusťte standardní
+schválený autostart, který převezme nové edge assety. V GET HTML ověřte
+aplikační SHA proti nasazenému image a verzi patičky proti `nginx -v`
+v běžícím edge. Edge doplní svou verzi do HTML pomocí `$nginx_version`.
+Samostatná servisní stránka používá pro aplikační build hodnotu `Neznámé`.
 
 ### C. Aktivace: archiv zdrojů, override a bezpečný start
 

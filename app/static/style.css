@@ -1055,3 +1055,27 @@ summary {
 @media (max-width: 38.75rem) {
   .metadata-split-columns { grid-template-columns: 1fr; }
 }
+
+.completeness-section > summary {
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+.completeness-section[open] > summary { margin-bottom: .5rem; }
+.completeness-section-count { font-weight: 400; }
+
+.library-status-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem 2rem;
+}
+.library-status h3, .library-status p { margin: 0 0 .45rem; }
+.library-status progress { display: block; width: min(100%, 24rem); }
+.library-status small { display: block; margin-top: .25rem; }
+
+.site-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.25rem;
+  font-size: .82rem;
+  color: #a7b3c5;
+}

@@ -2,10 +2,10 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from dataclasses import dataclass
-from math import ceil
+from dataclasses import dataclass, replace
+from time import monotonic
 
-from sqlalchemy import or_, select
+from sqlalchemy import event, or_, select
 from sqlalchemy.orm import Session, joinedload, load_only, selectinload, subqueryload
 
 from .catalog import (
@@ -35,6 +35,8 @@ from .title_order import catalog_title_sort_key
 
 
 PAGE_SIZE = 50
+_CACHE_KEY = "completeness_inventory"
+_CACHE_SECONDS = 30
 SERIES_FORMATS = frozenset({"TV", "TV_SHORT", "ONA"})
 SCOPE_ISSUES = frozenset({
     HierarchyIssueCode.AMBIGUOUS_SPLIT_SEASON,
@@ -65,9 +67,11 @@ class CompletenessRow:
     review: tuple[str, ...]
     metadata_review: bool
     hierarchy_review: bool
-    czsk_available: int
-    czsk_missing: int
-    czsk_uncertain: int
+    search_values: tuple[str, ...]
+    episode_lanes: tuple[tuple[tuple[int, ...], ...], ...]
+    czsk_available: int = 0
+    czsk_missing: int = 0
+    czsk_uncertain: int = 0
 
     @property
     def status(self) -> str:
@@ -90,12 +94,41 @@ class CompletenessRow:
 
 
 @dataclass(frozen=True)
-class CompletenessPage:
+class CompletenessSection:
     rows: tuple[CompletenessRow, ...]
-    query: str
     page: int
     total_pages: int
     total: int
+
+
+@dataclass(frozen=True)
+class CompletenessPage:
+    missing: CompletenessSection
+    other: CompletenessSection
+    query: str
+
+    @property
+    def rows(self) -> tuple[CompletenessRow, ...]:
+        return self.missing.rows + self.other.rows
+
+    @property
+    def total(self) -> int:
+        return self.missing.total + self.other.total
+
+
+@dataclass(frozen=True)
+class CompletenessSummary:
+    episodes_missing: int
+    incomplete_parts: int
+    review_parts: int
+
+
+def completeness_summary(rows: tuple[CompletenessRow, ...]) -> CompletenessSummary:
+    return CompletenessSummary(
+        episodes_missing=sum(row.missing_count for row in rows),
+        incomplete_parts=sum(row.status == "incomplete" for row in rows),
+        review_parts=sum(row.status == "review" for row in rows),
+    )
 
 
 def _provider_scope(title: CatalogTitle) -> tuple[str, str] | None:
@@ -191,14 +224,14 @@ def _missing_ranges(expected: int, available: set[int]) -> tuple[range, ...]:
 
 
 def _subtitle_coverage(
-    episodes: dict[int, list[tuple[Video, ...]]], videos: list[Video],
+    episodes: tuple[tuple[tuple[Video, ...], ...], ...], videos: list[Video],
 ) -> Counter[str]:
     if not episodes:
         return Counter()
     states = build_video_external_subtitle_states(videos)
     known_videos = {video.id: video for video in videos}
     coverage = {}
-    for video in {video for lanes in episodes.values() for lane in lanes for video in lane}:
+    for video in {video for lanes in episodes for lane in lanes for video in lane}:
         state = states[video.id]
         evaluation = build_media_check_evaluation(
             video, external_subtitle_state=state, known_videos=known_videos,
@@ -218,7 +251,7 @@ def _subtitle_coverage(
             coverage[video] = "missing"
 
     totals: Counter[str] = Counter()
-    for lanes in episodes.values():
+    for lanes in episodes:
         lane_states = [{coverage[video] for video in lane} for lane in lanes]
         if {"available"} in lane_states:
             totals["available"] += 1
@@ -307,7 +340,6 @@ def _build_row(
     if expected is not None and title.metadata_record.status != "FINISHED":
         metadata_reason = "Metadata nepotvrzují dokončené vydávání epizod."
 
-    coverage = _subtitle_coverage(episodes, videos)
     missing_ranges = (
         _missing_ranges(expected, set(episodes))
         if expected is not None and not hierarchy_reasons and not metadata_reason else None
@@ -322,17 +354,20 @@ def _build_row(
         collection_authority=collection_key,
         authority=episode_authority(title, expected) if missing_ranges else None,
         metadata_review=metadata_reason is not None, hierarchy_review=bool(hierarchy_reasons),
-        czsk_available=coverage["available"], czsk_missing=coverage["missing"],
-        czsk_uncertain=coverage["uncertain"],
+        search_values=tuple(
+            value.casefold() for value in (name, scope, part_name, title.collection.local_title, title.local_title)
+        ),
+        episode_lanes=tuple(
+            tuple(tuple(video.id for video in lane) for lane in lanes)
+            for lanes in episodes.values()
+        ),
     )
 
 
-def load_completeness_page(
-    session: Session, *, query: str, page: int, preference: str, title_id: int | None = None,
-) -> CompletenessPage:
-    """Page the title index before loading video and subtitle evidence."""
-    query = normalize_search_query(query)
-    search = query.casefold()
+def _build_inventory(
+    session: Session, preference: str, *, title_id: int | None = None,
+) -> tuple[CompletenessRow, ...]:
+    """Evaluate D1/D2 episode facts before filtering and pagination."""
     collections = session.scalars(select(CatalogCollection).options(
         subqueryload(CatalogCollection.titles).options(
             joinedload(CatalogTitle.metadata_record).load_only(
@@ -366,23 +401,15 @@ def load_completeness_page(
             if scope == "—":
                 scope = "Neurčená část"
             part_name = catalog_title_display_title(title, preference, videos=())
-            if title_id is not None or not search or any(
-                search in value.casefold()
-                for value in (name, scope, part_name, collection.local_title, title.local_title)
-            ):
-                matches.append((collection, title, name, scope, part_name))
+            matches.append((collection, title, name, scope, part_name))
 
     matches.sort(key=lambda item: (
         natural_sort_key(item[2]), item[0].id, catalog_title_sort_key(item[1]),
     ))
-    total = len(matches)
-    total_pages = max(1, ceil(total / PAGE_SIZE))
-    page = min(max(1, page), total_pages)
-    selected = matches[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]
-    if not selected:
-        return CompletenessPage((), query, page, total_pages, total)
+    if not matches:
+        return ()
 
-    collection_ids = {collection.id for collection, *_ in selected}
+    collection_ids = {collection.id for collection, *_ in matches}
     in_selected_collections = CatalogTitle.catalog_collection_id.in_(collection_ids)
     selected_title_ids = select(CatalogTitle.id).where(in_selected_collections)
     # Attach manual selectors to the already loaded title objects for this page.
@@ -392,17 +419,7 @@ def load_completeness_page(
     )).unique().all()
     videos = session.scalars(select(Video).where(or_(
         Video.catalog_collection_id.in_(collection_ids), Video.catalog_title_id.in_(selected_title_ids),
-    )).options(
-        joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
-        joinedload(Video.catalog_collection),
-        joinedload(Video.duplicate_of).joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
-        joinedload(Video.video_variant_group),
-        selectinload(Video.audio_tracks),
-        selectinload(Video.internal_subtitles),
-        selectinload(Video.external_subtitle_compatibilities).joinedload(
-            ExternalSubtitleCompatibility.external_subtitle,
-        ).selectinload(ExternalSubtitle.compatibilities),
-    )).all()
+    )).options(*_video_identity_loaders())).all()
     videos_by_title: dict[int, list[Video]] = defaultdict(list)
     videos_by_collection: dict[int, list[Video]] = defaultdict(list)
     collection_identity_reasons: dict[int, list[str]] = defaultdict(list)
@@ -417,6 +434,11 @@ def load_completeness_page(
         if effective_video_numbering(video, title).is_supplementary:
             continue
         episode_candidates.add(video)
+        if title is not None and video.catalog_collection_id not in {None, assigned_collection_id}:
+            for collection_id in {video.catalog_collection_id, assigned_collection_id} & collection_ids:
+                collection_identity_reasons[collection_id].append(
+                    "Přiřazení videa ke kolekci a části je v rozporu.",
+                )
         if title is None:
             collection_identity_reasons[video.catalog_collection_id].append(
                 "Kolekce obsahuje video bez přiřazené části.",
@@ -435,28 +457,130 @@ def load_completeness_page(
             collection_identity_reasons[assigned_collection_id].append(
                 "Kolekce obsahuje možné epizody v části s neurčeným rozsahem.",
             )
-        elif video.catalog_collection_id not in {None, assigned_collection_id}:
-            for collection_id in {video.catalog_collection_id, assigned_collection_id} & collection_ids:
-                collection_identity_reasons[collection_id].append(
-                    "Přiřazení videa ke kolekci a části je v rozporu.",
-                )
 
     scope_reasons = {}
     collection_keys = {}
-    for collection in {collection for collection, *_ in selected}:
+    for collection in {collection for collection, *_ in matches}:
         collection_keys[collection.id] = collection_authority(collection)
         scope_reasons.update(_scope_reasons(
             collection, primary_titles[collection.id], videos_by_collection[collection.id],
             episode_candidates,
         ))
     provider_uses = Counter(scope for scope in provider_scopes.values() if scope is not None)
-    rows = tuple(
+    return tuple(
         _build_row(
             title, name, scope, part_name, collection_keys[collection.id],
             videos_by_title[title.id], episode_candidates,
             scope_reasons.get(title.id, []), collection_identity_reasons[collection.id],
             provider_scopes[title.id], provider_uses,
         )
-        for collection, title, name, scope, part_name in selected
+        for collection, title, name, scope, part_name in matches
     )
-    return CompletenessPage(rows, query, page, total_pages, total)
+
+
+def _video_identity_loaders():
+    return (
+        joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
+        joinedload(Video.catalog_collection),
+        joinedload(Video.duplicate_of).joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
+        joinedload(Video.video_variant_group),
+    )
+
+
+def install_completeness_cache(engine) -> None:
+    # SQLite data_version reports commits from other connections. Invalidate
+    # here as well when the connection holding this cached read commits.
+    @event.listens_for(engine, "commit")
+    def invalidate(connection):
+        connection.info.pop(_CACHE_KEY, None)
+
+
+def completeness_inventory(session: Session, preference: str) -> tuple[CompletenessRow, ...]:
+    """Cache only read-model values, bounded by the connection, version and TTL."""
+    connection = session.connection()
+    if connection.dialect.name != "sqlite":
+        return _build_inventory(session, preference)
+    version = connection.exec_driver_sql("SELECT data_version FROM pragma_data_version()").scalar_one()
+    cached_version, entries = connection.info.get(_CACHE_KEY, (None, {}))
+    if version != cached_version:
+        entries = {}
+        connection.info[_CACHE_KEY] = (version, entries)
+    cached = entries.get(preference)
+    now = monotonic()
+    if cached is not None and cached[0] > now:
+        return cached[1]
+    result = _build_inventory(session, preference)
+    entries[preference] = (now + _CACHE_SECONDS, result)
+    return result
+
+
+def load_completeness_title(
+    session: Session, title_id: int, preference: str,
+) -> CompletenessRow | None:
+    # A decision is always revalidated from its live authority, even when a
+    # cached overview exists for this title.
+    rows = _build_inventory(session, preference, title_id=title_id)
+    return rows[0] if rows else None
+
+
+def _with_subtitles(
+    session: Session, rows: tuple[CompletenessRow, ...],
+) -> dict[int, CompletenessRow]:
+    title_ids = [row.title_id for row in rows if row.episode_lanes]
+    if not title_ids:
+        return {}
+
+    by_title: dict[int, list[Video]] = defaultdict(list)
+    by_id = {}
+    for video in session.scalars(select(Video).where(Video.catalog_title_id.in_(title_ids)).options(
+        *_video_identity_loaders(),
+        selectinload(Video.audio_tracks),
+        selectinload(Video.internal_subtitles),
+        selectinload(Video.external_subtitle_compatibilities).joinedload(
+            ExternalSubtitleCompatibility.external_subtitle,
+        ).selectinload(ExternalSubtitle.compatibilities),
+    )):
+        by_title[video.catalog_title_id].append(video)
+        by_id[video.id] = video
+
+    enriched = {}
+    for row in rows:
+        if not row.episode_lanes:
+            continue
+        episodes = tuple(
+            tuple(tuple(by_id[video_id] for video_id in lane) for lane in lanes)
+            for lanes in row.episode_lanes
+        )
+        coverage = _subtitle_coverage(episodes, by_title[row.title_id])
+        enriched[row.title_id] = replace(
+            row, czsk_available=coverage["available"],
+            czsk_missing=coverage["missing"], czsk_uncertain=coverage["uncertain"],
+        )
+    return enriched
+
+
+def _section(rows: list[CompletenessRow], page: int) -> CompletenessSection:
+    total = len(rows)
+    total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    page = min(max(1, page), total_pages)
+    return CompletenessSection(tuple(rows[(page - 1) * PAGE_SIZE:page * PAGE_SIZE]), page, total_pages, total)
+
+
+def load_completeness_page(
+    session: Session, *, query: str, page: int, preference: str, missing_page: int = 1,
+) -> CompletenessPage:
+    query = normalize_search_query(query)
+    search = query.casefold()
+    missing, other = [], []
+    for row in completeness_inventory(session, preference):
+        if not search or any(search in value for value in row.search_values):
+            (missing if row.status == "incomplete" else other).append(row)
+
+    missing_section = _section(missing, missing_page)
+    other_section = _section(other, page)
+    enriched = _with_subtitles(session, missing_section.rows + other_section.rows)
+
+    def with_subtitles(section):
+        return replace(section, rows=tuple(enriched.get(row.title_id, row) for row in section.rows))
+
+    return CompletenessPage(with_subtitles(missing_section), with_subtitles(other_section), query)

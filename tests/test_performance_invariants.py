@@ -421,6 +421,8 @@ def test_homepage_query_count_is_bounded_as_video_count_grows(performance_app):
         return statements
 
     baseline = query_count()
+    # A cached Completeness read skips the additional inventory queries.
+    assert query_count() <= baseline - 3
     with Session(engine) as session:
         collection = session.get(CatalogCollection, ids["collection"])
         title = session.get(CatalogTitle, ids["title"])
@@ -442,7 +444,8 @@ def test_homepage_query_count_is_bounded_as_video_count_grows(performance_app):
         session.commit()
 
     assert query_count() == baseline
-    assert baseline <= 7
+    # The cold page includes two bounded read models for the status panel.
+    assert baseline <= 14
 
 
 def test_catalog_query_count_is_bounded_as_collection_count_grows(
