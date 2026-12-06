@@ -1,13 +1,27 @@
 # AnimeDB V6.5 — předávací dokument
 
-V6.5 je schválená jako plánovaná etapa. Tento dokument poskytuje výchozí
-kontext pro nový ChatGPT chat. Před prvním návrhem zkontrolujte
+Tento dokument předává aktuální práci ve V6.5 a zachovává kontext uzavření V6. Před prvním návrhem zkontrolujte
 [ROADMAP](ROADMAP.md), [PROJECT_STATUS](PROJECT_STATUS.md) a živý stav
 [GitHub main](https://github.com/Mihra-cz/anime-db/tree/main).
+
+## Aktuální předání — 6. 12. 2026
+
+D4 běží na Nexusu po nasazení D5. Aktivní release je
+`1b0ec7c2d6c0ab3cf8eb4e2ca955d3b1fda7fae7`, image `anime-db:v6-1b0ec7c`
+a Approved V2 `generation-2518c517a0be774da5900fa1`. A1–A3 i D1–D5 jsou
+dokončené. Completeness ukazuje doložené mezery jako první a F1/F2
+průběžně doplňují SHA-256. [Provozní stav a datovaná měření](PROJECT_STATUS.md#nexus-po-v65-d5--stav-ověřený-6-12-2026)
+
+Další etapa je **C1**, diagnostika pomalého prvního načtení hlavní stránky.
+Na ni naváže C2 s cílenou optimalizací podle měření. Následují ověření datových
+případů H, CSV export E, zbývající H, potřebná zjednodušení B/G a příprava V7.
+[Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
 
 ## 1. Finální stav V6
 
 **V6 PRODUCTION CLOSED — 22. 11. 2026.**
+Tato sekce je datovaný stav k uzavření V6; současný release uvádí
+[aktuální předání](#aktuální-předání--6-12-2026).
 [Produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md) obsahuje naměřené
 výsledky a odkazy na finální evidenci. Reorganizace začala s produkčním
 `3077abc6cd3069a7f790cd59d2614da377789c61` a skončila s guardem NORMAL
@@ -146,27 +160,11 @@ stavem GitHubu. Staré chaty použijte jako historický kontext, pokud je třeba
 vyjasnit konkrétní rozhodnutí. Při blížícím se limitu kontextu připravte
 stručné úplné předání.
 
-## 5. Backlog V6.5 a doporučený začátek
+## 5. Navazující práce V6.5
 
-Autoritou pro scope je [sekce V6.5 v roadmapě](ROADMAP.md#v65--údržba-ux-výkon-a-práce-s-katalogem),
-včetně původních odložených úkolů V6.3 a datovaných nalezených případů.
-Níže uvedené úkoly jsou plánované. Priority A–C jsou dohodnuté jako vysoké,
-ostatní pořadí je návrh k rozhodnutí.
-
-| ID | Priorita a pořadí | Výsledek, návaznost a ověření |
-| --- | --- | --- |
-| **V6.5-A** Údržba | Vysoká, začít cílenou inventurou | Reprodukovatelné Python verze a aktualizace relevantních závislostí včetně FastAPI/Pydantic. Prověřit šest změn z buildu, Docker/build komponenty a Nginx Stable ARM64 Alpine s připnutým digestem a HTTP/1.1. Ověřit cílené regrese a approved V2 autostart před schváleným nasazením. Přínosem je předvídatelná údržba. |
-| **V6.5-B** UX | Vysoká, první malý průchod po inventuře | Zadat jméno jednou, odbavit ruční DSM snapshot tlačítkem „Vytvořil jsem“, sloučit výluku a Warning Review, mít jediné finální spuštění a jedno potvrzení E7H. Zachovat interní evidence V6. Ověřit reálný průchod správce a STOP na zvolených scénářích. |
-| **V6.5-C** Výkon | Vysoká, měření spustit brzy | Profilovat katalog a SQLite a změřit CPU/I/O na Pi. Teprve podle výsledků řešit opakované výpočty a škálování scanneru, metadata úloh a SHA při 1/2/4 workerech. Ověřit reálnou odezvu, rezervu systému a zachování NexusSTAT. |
-| **V6.5-D** Completeness | Po schválení konkrétního řezu | Z confirmed metadat a logických epizod ukázat konkrétní mezery, Season/Part, očekávané počty, konflikty a CZ/SK. Ověřit ruční autoritu, varianty, duplicate secondary a oddělení bonusů. Přínosem je seznam toho, co skutečně chybí. |
-| **V6.5-E** CSV | Po sjednocení agregací s D | Read-only UTF-8 CSV po logických částech. Sdílet pravidla counts a subtitle facts s katalogem a Completeness, ověřit Excel/LibreOffice a absenci interních cest nebo DB ID. Přínosem je přenosný seznam obsahu. |
-| **V6.5-F** SHA-256 | Po měření C, před V7 | Navrhnout perzistenci, postupný výpočet, platnost po změně a omezení souběhu pro NAS/Pi. Ověřit platnost, obnovu průběhu a provozní zátěž. V7 využije uložené otisky pro exact deduplikaci bez celoknihovního hashování při startu. |
-| **V6.5-G** Konsolidace testů | Průběžně v dotčených řezech | Sloučit nadbytečné scénáře se stejným chováním. Zachovat specifické regrese hierarchie, titulků, SQLite, Completeness a E7/E7H. Přínosem je menší náklad na opakované kontroly. |
-| **V6.5-H** Ostatní backlog | Třídit po zkušenostech z produkce | Převzít vybrané UI optimalizace a odložený P2C, scanner routing a parser grammar podle roadmapy. Datované případy nejprve ověřit. Historické backlogové záznamy zachovat a duplicitní položky prolinkovat. |
-
-Úpravy A jsou omezené na komponenty AnimeDB a mají zachovat rollback
-předchozího image. Přesné verze vybrat po ověření ARM64 a regresí.
-Debian, DSM i NexusSTAT mají samostatný rozsah.
+Stavy etap a pořadí práce udržuje [ROADMAP](ROADMAP.md#v65--údržba-ux-výkon-a-práce-s-katalogem).
+Diagnostika C1 má popsat cenu jednotlivých kroků požadavku před změnou kódu.
+Podklady pro konkrétní datové nálezy vyžadují kontrolu aktuální evidence.
 
 ## 6. UX filozofie a návaznost na V7
 
@@ -215,24 +213,17 @@ Před návrhem ověř aktuální SHA živého GitHub main
 (https://github.com/Mihra-cz/anime-db/commits/main/) a přečti ROADMAP,
 její skutečný backlog V6.5, PROJECT_STATUS a datovaný closure report.
 
-Aktivní kódový release na Nexusu je e8b0a9bcfc0fd9fd76b8d13e4b624e8db2a55e2e.
-Hotfix je nasazený v approved V2, aplikační image zachovává přesné prostředí
-3077abc pod novým tagem. Nginx 1.30.6 zůstal připnutý. E7 má 5917/5917 COMPLETE,
-E7H 279 odstraněných prázdných adresářů, SQLite v9 a NORMAL jsou ověřené.
-NexusSTAT hlásí ANIMEDB OK, AnimeDB používá RO NAS, RW mount je odpojený,
-Windows SMB je obnovené a předreorganizační DSM snapshot zůstává uzamčený.
-
-V6.5 je plánovaná. Rozsah zahrnuje údržbu závislostí a Nginxu, jednodušší
-reorganizační UX, výkon a více jader, Completeness UI, CSV export, postupný
-SHA-256 katalog, konsolidaci testů a původní odložené položky. Zachovej ruční
-autoritu, logickou hierarchii, subtitle facts a návaznost na samostatný V7.
+Výchozí stav předání k 6. 12. 2026 je D5, commit
+1b0ec7c2d6c0ab3cf8eb4e2ca955d3b1fda7fae7. D4 a A1–A3 jsou v produkci.
+F1/F2 doplňují SHA-256 na pozadí. Další vývoj je V6.5-C1, diagnostika
+prvního načtení hlavní stránky. C2 bude vycházet z měření.
+Zachovej ruční autoritu, logickou hierarchii, subtitle facts a samostatný V7.
 
 CODEX IMPLEMENTUJE. CLAUDE NEZÁVISLE VALIDUJE. UŽIVATEL A CHATGPT ROZHODUJÍ.
 Codex také provádí schválené provozní kroky.
 Každý prompt pro agenta napiš celý do kódového bloku, s označením
 PŘEDAT: CODEX nebo PŘEDAT: CLAUDE. Každá úprava znamená celý nový prompt.
 
-Nejprve shrň stav a pomoz vybrat první malý ověřitelný úkol. Implementaci
-zahaj až po společném rozhodnutí. Neopakuj V6 reorganizaci a chraň
+Začni odsouhlaseným řezem C1 a zaznamenej reprodukovatelné měření. Neopakuj V6 reorganizaci a chraň
 produkční SQLite, média, schválené evidence a samostatný NexusSTAT.
 ```

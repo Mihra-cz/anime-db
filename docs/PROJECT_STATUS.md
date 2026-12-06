@@ -19,7 +19,7 @@ a duplicit a bezpečná ručně potvrzovaná rozhodnutí nad produkční knihovn
 Logická identita, parserová evidence a skutečné soubory zůstávají oddělené.
 
 Řízená reorganizace fyzické knihovny proběhla jednorázově v produkční V6.
-Další plánované etapy zahrnují úplnost knihovny a ručně řízený import.
+Přehled úplnosti knihovny běží v produkci. Ručně řízený import zůstává v plánu.
 Jejich rozsah a pořadí stanoví [ROADMAP](ROADMAP.md).
 
 AnimeDB nemá znovu implementovat celý Jellyfin. Zachovává roli katalogu
@@ -59,7 +59,35 @@ vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
 `e8b0a9b` s webovým hotfixem dokládá
 [produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
+### Nexus po V6.5-D5 — stav ověřený 6. 12. 2026
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Aktivní checkout `1b0ec7c2d6c0ab3cf8eb4e2ca955d3b1fda7fae7`, image `anime-db:v6-1b0ec7c`, Approved V2 `generation-2518c517a0be774da5900fa1`. |
+| Host a edge | Nativní ARM64, Nginx 1.30.8, Docker 29.10.1 a Compose 5.8.1. App a edge prošly HTTP kontrolami bez restartů. NexusSTAT vrátil HTTP 200. |
+| Data a provoz | SQLite `user_version=9` a `journal_mode=delete`, integrita a FK v pořádku. Guard NORMAL, NAS pouze pro čtení, koordinátor neaktivní. Konzistentní záloha před přepnutím byla ověřena. |
+| Patička | SHA z aplikačního image odpovídá OCI labelu a souboru `/app/.build-sha`. Verzi Nginxu poskytuje běžící edge. |
+
+Completeness používá potvrzená metadata a logické standardní epizody.
+První sekce obsahuje doložené mezery a druhá kompletní části i části k ověření.
+Hlavní stránka ukazuje stejný celoknihovní souhrn. Ruční pracovní stavy jsou
+samostatná evidence. [Doménová pravidla](ROADMAP.md#schválený-směr--completeness-v65--release-tracking-v75)
+
+App a hash worker používají stejný image. Aktivní timer vybírá jedinečné
+způsobilé cesty bez uloženého výsledku, s vyloučením `IMPORT`. Worker nemá
+síť ani veřejné porty. Existující hashe se periodicky nepřepočítávají.
+[Provozní kontrakt SHA-256](../deploy/nexus/docs/HASH_CATALOG.md)
+
+**Měření D5 dne 6. 12. 2026.** Po první plánované dávce bylo evidováno
+416 / 3 095 videí a 2 642 / 2 642 externích titulků s hashem, celkem 3 058
+hashů. Completeness vykázala 204 kompletních částí, 7 nekompletních, 0 částí
+k ověření a 25 chybějících epizod v doložených mezerách. Hlavní stránka trvala 18,75 s při studeném
+načtení a 15,31 s při opakovaném. Stav a odezva se mohou měnit s katalogem
+a provozem.
+
 ### Nexus po V6.5-A1
+
+Datovaný historický checkpoint před D5.
 
 Závěrečné provozní ověření 28. 11. 2026 skončilo výsledkem
 **PASS WITH NOTES**.
@@ -327,8 +355,7 @@ nikoli quarantine. D06 safe continuation používá jen přesně doloženou ruč
 confirmed series; nejistota zachová original subtitle přímo v rootu.
 Tento foundation checkpoint ponechával P2C, execution i schválení NAS cleanupu
 otevřené. Navazující implementaci popisují další sekce a skutečný E7H běh
-[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md). Purge a uživatelské
-Completeness UI (V6.5) zůstávají otevřené.
+[produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md). Fyzický purge zůstává otevřený.
 
 ### Webový náhled a schvalování reorganizace
 
@@ -936,7 +963,7 @@ Naming/Layout choices zůstávají owner-ID based a čistá změna locatoru nem�
 jejich basis. Read-only Target Planner D01–D06 foundation je implementovaný;
 navazující execution foundations popisují sekce výše. Schválený produkční
 běh je uzavřený a doložený v [closure](V6_PRODUCTION_CLOSURE_2026-11-22.md).
-Purge a Completeness UI (V6.5) zůstávají otevřené.
+Fyzický purge zůstává otevřený.
 
 Produkční DB po rollout: size `7213056`, mtime_ns `1791062165382571032`,
 SHA-256 `907ca68f2fbac1b1fb61413c0c8128a719afbe9a3cfc6f898d0d3295aa6107de`.
@@ -1405,7 +1432,7 @@ Kontrolní opory: [performance invariants](../tests/test_performance_invariants.
   zatímco lokálně je oddělená; obdobné Special/shorts případy nelze opravit
   pouhým porovnáním fyzického počtu. Aktuální externí data tím nejsou znovu ověřena.
 - `covered-by-parent` není implementováno. `not_required` řeší metadata workflow,
-  nepřičítá child k parent count a nepotvrzuje budoucí V6 completeness.
+  nepřičítá child k parent count a nepotvrzuje úplnost knihovny.
 - Supplementary singleton bez čísla, neurčené varianty a nejednoznačný season
   parent mohou být legitimně zachované neznámé údaje; aplikace je nedoplňuje
   heuristikou kvůli zelenému badge nebo přípravě filename.

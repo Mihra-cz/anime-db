@@ -8,7 +8,9 @@
 ## 1. Smysl a hranice verzí
 
 - **V6:** jednorázové fyzické uspořádání nynější rozházené knihovny podle potvrzené hierarchie, názvů a plánu. Po dokončení se celoknihovní migrační režim nebude běžně opakovat.
-- **V6.5 (plánováno, ještě není hotovo):** stránka **Completeness**, optimalizace, konsolidace testů, **postupný výpočet a persistence SHA-256 všech evidovaných videí** a další úkoly odložené do V6.5. Náročné hashování se nesmí přidávat jako jednorázová podmínka dokončení V6. Konkrétní harmonogram, obnovení přerušeného hashování a datový model navrhne V6.5; neoznačovat za implementované.
+- **V6.5, stav k 6. 12. 2026:** Completeness D1–D5 je v produkci.
+  F1/F2 již ukládají SHA-256 videí a externích titulků. Doplňování způsobilé
+  evidence pokračuje a již hotové soubory se periodicky nepřehashovávají.
 - **V7:** ručně spouštěný **přírůstkový import** nových souborů ze složky `Anime/IMPORT` do již uspořádané knihovny. Využije hotové komponenty V5/V6 a výstupy V6.5, nebude reimplementovat scanner, parser, hierarchy editor, naming ani přesunovací engine.
 - **V8 automatický watcher NASu:** není součástí schváleného cíle importu. Automatické sledování, periodický scan nebo automatický start importu nyní **nepožadujeme**. Pokud roadmapa V8 ponechá, pouze jako nezávaznou historickou možnost vyžadující nové výslovné rozhodnutí.
 
@@ -18,7 +20,7 @@
 2. **Tlačítko „Import“:** V aplikaci uživatel spustí jednorázový scan **pouze uvnitř `IMPORT`**, nikoli celé knihovny. Neprobíhá automatické sledování složky na pozadí.
 3. **Stávající scanner a parser:** Stejný parsing, mediální inspekce, metadata a pravidla jako u běžné knihovny; rozdílný je vstupní scope a kontext importní dávky. Znovupoužití existujícího scanneru je preferovaný kontrakt; případný adaptér musí být tenký, ne druhý scanner s vlastními heuristikami.
 4. **Rozpracovaná dávka:** Nově nalezené soubory se označí konkrétní importní dávkou. Zůstávají fyzicky v `IMPORT` a jejich aktuální cesta není vydávána za finální cestu. Rozpracovaný stav, ruční rozhodnutí a průběh přežijí opuštění stránky i restart aplikace.
-5. **Kontrola a opravy:** Soubory projdou dosavadním kolečkem rozpoznání a přiřazení k anime, sezóně, části, epizodě, variantám a titulkům. Uživatel je řeší **stávajícími** editory hierarchie, Naming Review, Media Check a relevantními přehledy; napříč obrazovkami je dostupný filtr **„Nový import“** / konkrétní dávka. Completeness se využije až poté, co bude ve V6.5 skutečně implementované.
+5. **Kontrola a opravy:** Soubory projdou dosavadním kolečkem rozpoznání a přiřazení k anime, sezóně, části, epizodě, variantám a titulkům. Uživatel je řeší **stávajícími** editory hierarchie, Naming Review, Media Check a relevantními přehledy; napříč obrazovkami je dostupný filtr **„Nový import“** / konkrétní dávka. V7 využije nasazenou projekci Completeness pro ověření mezer a výsledku dávky.
 6. **Příprava dokončení:** Až jsou vyřešené všechny blokující nejasnosti dávky, nabídne aplikace „**Dokončit import**“. Před provedením ukáže přesný plán **SOURCE → TARGET**, kolize, duplicity a dotčené položky. Finální přesun vyžaduje explicitní potvrzení člověka.
 7. **Fyzické dokončení:** Znovupoužití ověřených částí V6 plánování, preflightu, bezpečného `rename` a kontrolované aktualizace SQLite locatorů a historie. Přesun se omezuje na schválené soubory aktuální importní dávky **z `IMPORT` do cílového stromu**. Neprovádí se celoknihovní V6 migrace ani automatické přejmenování již uspořádané knihovny.
 8. **Úklid:** Po ověření výsledku se odstraní pouze skutečně **prázdné** a ke schválené importní dávce patřící zdrojové podsložky. Samotný kořen `Anime/IMPORT` zůstává. Neznámé soubory ani neprázdné složky se nemažou.
@@ -45,8 +47,8 @@
 | Vyhodnocení rizik před přesunem | V6 Target Planner / manifest / preview / preflight |
 | Fyzické změny | Ověřené části V6 E7, `RENAME_NOREPLACE`, ochrana SQLite |
 | Prázdné zdrojové složky | Relevantní mechanismy E7H s ochranou kořene IMPORT |
-| Completeness | **Teprve plán V6.5**, ne dnes hotová funkce |
-| Video SHA-256 katalog | **Teprve plán V6.5**, s postupným výpočtem |
+| Completeness | Nasazeno od D5. Pravidla logických mezer a pracovní rozhodnutí již existují. |
+| SHA-256 katalog | F1/F2 nasazeny. Pokrytí se doplňuje postupně; `IMPORT` je z katalogizačních dávek vyloučen |
 
 ## 5. Co rozhodne až technický návrh V7
 
@@ -56,15 +58,13 @@
 - Konkrétní vyhodnocení kolizí, náhrad, titulků a batch scope při dokončování; spíše využít stávající V6 kontrakty než vyvíjet nový engine.
 - Jak minimalizovat hostitelskou orchestrace pro malé ruční importy. **Nepřenášet automaticky všechny provozní kroky jednorázové V6 migrace**; zachovat však ochranu dat a bezpečný STOP.
 
-## 6. Povinná úprava současné roadmapy
+## 6. Návaznost na roadmapu
 
-V `docs/ROADMAP.md` aktualizovat sekce **V6.5, V7 a V8**:
-
-1. V6.5 zůstává **plánováno**: Completeness + postupné perzistentní SHA-256 všech evidovaných videí, optimalizace a odložené položky. Nehlásit jako HOTOVO.
-2. V7 formulovat jako **ručně spuštěný importní batch nad stávajícím scannerem/parserem** se scope `Anime/IMPORT`, přes filtry a existující editory; přidání perzistence dávky neznamená nový scanner. Aktualizovat dřívější větu „Nový importní scanner“, která odporuje tomuto rozhodnutí.
-3. V7 má samostatné tlačítko **„Dokončit import“** až po Review; využije bezpečné části V6 a uklidí jen prázdné podsložky. `IMPORT` nikdy nemaže.
-4. V8 automatický watcher přestat prezentovat jako předpokládané pokračování tohoto importního workflow. Ponechat nejvýše jako vzdálený nesjednaný návrh.
-5. Stávající doménové a bezpečnostní kontrakty V6, včetně potvrzených duplicit, metadata autority a přesného preflightu, zachovat. Tento dokument není souhlasem s implementací ani spuštěním importu.
+[ROADMAP](ROADMAP.md) určuje etapy a otevřené gate. V7 zůstává plánovaným
+přírůstkovým importem s ručním spuštěním a explicitním dokončením. V8 watcher
+je neschválený samostatný námět. Změny fyzických cest vyžadují konkrétní
+schválený plán dávky, zachování autority a preflight. Tento dokument není
+souhlasem s implementací ani spuštěním importu.
 
 ---
 

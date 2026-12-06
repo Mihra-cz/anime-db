@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | A1 dokončena, další práce plánované | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A a D dokončeny a nasazeny, F v provozu a doplňuje pokrytí | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -506,47 +506,31 @@ Debian 13.8. Oprava stávajícího workflow Restic doplnila evidenci V6, approve
 V2 a hostitelské helpery. Běžný snapshot a zkušební obnova vybraných položek
 prošly. Podrobnosti uvádí [ověřený stav Nexusu po A1](PROJECT_STATUS.md#nexus-po-v65-a1).
 
-**V6.5-A2 — implementována lokálně.** Aplikační image používá uzamčené
-Python wheely, digest základu a podepsaný Debian snapshot. Postup popisuje
-[reprodukovatelné sestavení](DOCKER_BUILD.md). Před nasazením následuje
-nezávislá validace a nativní ARM64 test.
-
-**V6.5-A3 — implementována lokálně.** Runtime lock připíná FastAPI 0.163.2
-s opravou GHSA-f56c-v883-vx8r a Pydantic 2.14.4 s pydantic-core 2.50.5.
-[Ověření aktualizace](DOCKER_BUILD.md#v65-a3--ověření-python-závislostí)
-dokládá shodu wheelů pro AMD64 i ARM64, AMD64 build a cílené aplikační testy.
-Před nasazením následuje nezávislá validace a nativní ARM64 ověření.
+**V6.5-A2 a A3 — dokončeny v kódu, v Git a v produkci.** A2 uzamkla
+Python wheely, základní image a Debian snapshot. A3 aktualizovala FastAPI
+a Pydantic. Nativní ARM64 build nasazený v D5 používá tyto locky a prošel
+kontrolou závislostí a importů. [Postup sestavení](DOCKER_BUILD.md)
 
 ### V6.5-B – Zjednodušení webového ovládání reorganizace
 
-Vysoká priorita. Jméno správce zadat jednou a předat do potvrzení snapshotu,
-Warning Review, schválení, E7, E7H, journalu a reportu. Zobrazit pokyn
-„Vytvoř a uzamkni snapshot Anime.“ s tlačítkem „Vytvořil jsem“. Ruční
-potvrzení evidovat podle skutečného původu. Automatické potvrzení DSM
-vyžaduje skutečnou kontrolu DSM.
-
-Odstranit ruční opisování ID a času snapshotu, SHA-256 a opakovaných
-identifikátorů. Sloučit čtyři checkboxy provozní výluky a další opakovaná
-potvrzení téže skutečnosti. WARNING zobrazit přehledně a již vyřešené
-upozornění znovu nepotvrzovat. Jedno závěrečné tlačítko „Schválit a spustit
-reorganizaci“ a v E7H „Odstranit všechny způsobilé prázdné adresáře“.
-Uvnitř zachovat vazbu na manifest, ověření SHA, zálohu SQLite, skutečný DSM
-snapshot, journal E7/E7H a STOP při skutečné chybě.
+**Plánováno k přehodnocení.** Prověřit, které kroky po jednorázovém uzavření V6
+ještě správce používá. Zjednodušení opakovaných údajů a potvrzení má smysl tam,
+kde řeší doložený problém. Případná změna zachová autoritu manifestu, zálohu,
+ověření snapshotu a bezpečný STOP.
 
 ### V6.5-C – Výkon a vícejádrový provoz
 
-Vysoká priorita. Naměřená odezva katalogu po reorganizaci byla přibližně
-5,7–6 s. V některých provozních okamžicích odpovídalo celkové zatížení
-hostitele zhruba jednomu ze čtyř jader Pi 5. Nejprve měřit využití po jádrech,
-profilovat katalog a oddělit práci omezenou CPU od čekání na I/O. Omezit
-opakované výpočty a optimalizovat SQLite dotazy. Paralelizaci scanneru,
-metadata úloh a případných SHA-256 výpočtů posoudit měřením při 1/2/4
-workerech. Zachovat rezervu pro systém a NexusSTAT. Paralelní E7 executory
-mají smysl až při prokázaném přínosu a zachování sekvenční autority journalu.
+**Plánováno, vysoká priorita.** D5 dne 6. 12. 2026 naměřila načtení hlavní
+stránky za 18,75 s a opakované za 15,31 s. C1 nejdřív rozloží odezvu na práci
+aplikace, SQLite a čekání na I/O při studené a teplé cache. C2 optimalizuje
+doložený zdroj zátěže a zopakuje stejné měření. Případné využití více jader
+posoudit podle měření a dostupné rezervy pro NexusSTAT a hash worker.
 
 ### V6.5-D – Completeness UI
 
 Použít [schválený směr Completeness a Release Trackingu](#schválený-směr--completeness-v65--release-tracking-v75).
+**D1–D5 jsou dokončeny.** D1, D2 a D4 jsou implementovány a commitnuty. D3 nasadila D1/D2, D5 nasadila D4 dne 6. 12. 2026. D4 řadí doložené mezery do první sekce, přidává globální souhrn, stavový panel a patičku verzí.
+
 D1 zobrazuje očekávané a ověřené počty, doložené mezery a samostatná CZ/SK
 fakta. D2 odvozuje stavy **Kompletní**, **Nekompletní** a **K ověření** z téže
 projekce uložených metadat a lokálních videí. Pracovní stavy epizod včetně
@@ -557,7 +541,7 @@ evidovaná pro export. Online ověření nových pokračování zůstává ve V7
 
 ### V6.5-E – CSV export katalogu
 
-Jeden read-only export „Exportovat katalog do CSV“ z lokální SQLite.
+**Plánováno.** Jeden read-only export „Exportovat katalog do CSV“ z lokální SQLite.
 Jeden řádek na logickou Season/Part, Film, OVA, Specials nebo samostatnou
 skupinu bonusů. Uvést anime a název podle volby Romaji/EN, typ, Season/Part,
 dostupný a známý očekávaný počet logických epizod, počet bonusů, stav
@@ -568,20 +552,25 @@ LibreOffice, bez interních NAS cest a technických DB identifikátorů.
 
 ### V6.5-F – Postupný SHA-256 katalog
 
-Po dávkách a s omezenou zátěží NAS a Pi jednorázově doplnit SHA-256 všech
-evidovaných videí a externích titulků. Worker vybírá pouze cesty bez uloženého
+**F1/F2 jsou implementovány, commitnuty a nasazeny.** Timer po dávkách
+a s omezenou zátěží doplňuje SHA-256 evidovaných videí a externích titulků.
+**Doplňování pokrytí probíhá.** F končí až po dokončení celé způsobilé evidence. Worker vybírá pouze cesty bez uloženého
 výsledku. V7 při importu cíleně ověří kandidáty nalezené podle hashe a velikosti.
 Hash katalog je samostatný úkol vedle kontrol identity a hashů E7.
 
 ### V6.5-G – Konsolidace testů
 
-Sloučit nadbytečné scénáře podle pokrytého chování. Zachovat cílené regrese
+**Částečně provedeno.** Další konsolidace zůstává otevřená. Sloučit
+nadbytečné scénáře podle pokrytého chování. Zachovat cílené regrese
 uložené hierarchie, subtitle facts, Completeness, SQLite a provozní hranice
 E7/E7H. Rozsah určit při implementaci podle existujících testů.
 
 ### V6.5-H – Ostatní odložené položky
 
-Zachovat vybrané optimalizace UI a odložené položky podle skutečného provozu.
+**Otevřeno.** Nejprve ověřit doložené datové nesoulady v Completeness.
+Další práce zahrnuje platnost pracovních rozhodnutí při nevýznamné obnově
+metadat nebo přidání sezóny a servisní stránku, která rozliší údržbu,
+nedostupnost aplikace a neznámou příčinu.
 P2C, canonical scanner routing, parser pro další tvary a gramatika Other
 zůstávají vedené v [V6.3](#v63--oddělení-logical-owner-identity-od-fyzické-cesty).
 Fyzický purge je nadále samostatně neschválený. Datované nálezy o externích
@@ -590,6 +579,13 @@ v [checkpointu Pre-V6](PROJECT_STATUS.md#pre-v6-closure-checkpoint).
 Jde o historické podklady a před převzetím do práce se ověří aktuálnost.
 Procenta úplnosti a CZ/SK jsou směrem k revizi. Stávající metadata completion
 workflow a budoucí úplnost knihovny mají oddělený význam.
+
+### Pořadí navazující práce
+
+C1 diagnostika → C2 cílená optimalizace → H ověření datových případů →
+E CSV export → H pracovní rozhodnutí a servisní stránka → B/G podle přínosu →
+příprava V7 (P2C, scanner a importní kontrakt). F doplňuje hashe nezávisle
+na těchto etapách. V7.5 řeší nová pokračování a Release Tracking.
 
 ## V7 – Bezpečný import a deduplikace
 
@@ -712,8 +708,8 @@ Season/Part/Media Part a supplementary podklady počítají s fyzickými návrhy
 a aktuální rozhodnutí při docs review určuje V6 jako řízenou reorganizaci NAS.
 Rozhodnutí z 2026-09-27 zařadilo audit úplnosti na závěr V6. Nové schválené
 rozdělení toto členění zpřesňuje: V6 dokončuje jednorázovou reorganizaci existující
-knihovny a technické ověření. V6.5 přebírá dosud neimplementované Completeness UI,
-postupný perzistentní SHA-256 katalog všech evidovaných videí, optimalizace,
+knihovny a technické ověření. V6.5 převzala Completeness UI a perzistentní SHA-256 katalog,
+které jsou nasazené. Doplňování hashů pokračuje. V6.5 zahrnuje také optimalizace,
 konsolidaci testů a další odložené úkoly. V7 přidává ručně spuštěný IMPORT scan,
 rozpracované dávky, Review a explicitní dokončení s opětovným použitím scanneru,
 parseru, editorů a bezpečných částí V6; V7.5 pokročilý Release Tracking.
