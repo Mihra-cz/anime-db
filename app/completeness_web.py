@@ -151,7 +151,9 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
                 session, collection_id=row.collection_id, title_id=row.title_id,
                 episode_number=number, authority=authority, state=state,
             )
-        return RedirectResponse(_editor_url(title_id, q, page, episode_page), status_code=303)
+        # The path uses the catalogue row just validated in this transaction,
+        # never the submitted path value; user input stays in the query string.
+        return RedirectResponse(_editor_url(row.title_id, q, page, episode_page), status_code=303)
 
     @app.post("/completeness/collections/{collection_id}/decision")
     def decide_collection(

@@ -266,3 +266,65 @@ def test_stored_metadata_revision_cannot_reuse_old_episode_decision(docket):
     assert context["row"].status == "incomplete"
     assert context["decisions"] == {}
     assert save_episode(client, title_id, row.authority, 2, "will_not_seek").status_code == 409
+
+
+HOSTILE_QUERIES = [
+    "Šíleně žluťoučký kůň", "進撃の巨人", "https://evil.example/", "//evil.example",
+    "\\\\evil.example", "/\\evil.example", "%2F%2Fevil.example%3Fnext%3D1", "a&page=9#frag",
+]
+
+
+def _local_redirect(response, path, **expected):
+    from urllib.parse import parse_qs, urlsplit
+
+    assert response.status_code == 303
+    location = urlsplit(response.headers["location"])
+    assert (location.scheme, location.netloc, location.path, location.fragment) == ("", "", path, "")
+    assert parse_qs(location.query, keep_blank_values=True) == {
+        key: [str(value)] for key, value in expected.items()
+    }
+
+
+@pytest.mark.parametrize("query", HOSTILE_QUERIES)
+def test_post_redirects_stay_on_the_internal_completeness_routes(docket, query):
+    from app.catalog import normalize_search_query
+
+    _, client, sessions = docket
+    install(sessions)
+    with sessions.begin() as session:
+        title = make_title(session, expected=3)
+        session.add(add_video(title, "01.mkv", 1))
+        session.flush()
+        title_id, collection_id = title.id, title.catalog_collection_id
+    row = get_editor(client, title_id)["row"]
+    expected_q = normalize_search_query(query)
+    _local_redirect(
+        save_episode(client, title_id, row.authority, 2, "seeking", q=query, page=3, episode_page=2),
+        f"/completeness/titles/{title_id}/episodes", q=expected_q, page=3, episode_page=2,
+    )
+    _local_redirect(
+        client.post(f"/completeness/collections/{collection_id}/decision", data={
+            "state": "not_interested", "authority": row.collection_authority, "q": query, "page": 4,
+        }, follow_redirects=False),
+        "/completeness", q=expected_q, page=4,
+    )
+
+    def stored():
+        with sessions() as session:
+            return session.connection().exec_driver_sql(
+                "SELECT * FROM completeness_decisions ORDER BY 1, 2, 3, 4").all()
+
+    before = stored()
+    rejected = [
+        save_episode(client, title_id, row.authority, 2, query, q=query),
+        save_episode(client, title_id, "stale", 2, "seeking", q=query),
+        client.post(f"/completeness/collections/{collection_id}/decision", data={
+            "state": query, "authority": row.collection_authority, "q": query,
+        }, follow_redirects=False),
+        client.post(f"/completeness/collections/{collection_id}/decision", data={
+            "state": "undecided", "authority": "stale", "q": query,
+        }, follow_redirects=False),
+    ]
+    assert [response.status_code for response in rejected] == [400, 409, 400, 409]
+    assert not any("location" in response.headers for response in rejected)
+    assert stored() == before
