@@ -56,6 +56,7 @@ from .catalog import (
     language_display_label,
     normalize_search_query,
     normalize_group_sort,
+    reuse_episode_detections,
     normalize_language,
     normalize_title_name_preference,
     normalize_title,
@@ -1215,67 +1216,68 @@ def create_app(settings: Settings | None = None, *, maintenance=None) -> FastAPI
         q: str = "",
         sort: str | None = None, direction: str | None = None,
     ):
-        explicit_sort = sort is not None
-        sort, direction = normalize_group_sort(sort or "title", direction or "asc", "")
-        videos, request_index, media_statuses = _load_catalog_overview(sessions)
-        collection_titles, hierarchy_statuses, naming_badges = _load_collection_titles_with_artwork(sessions, include_naming=True)
-        thumbnail_urls = _catalog_thumbnail_urls(
-            collection_titles, settings.metadata_artwork_directory,
-        )
-        folders: dict[str, dict[str, int]] = {}
-        totals = _empty_stats()
-        collection_rows = _homepage_collection_rows(
-            videos,
-            collection_titles,
-            get_preferred_title_language(request),
-            thumbnail_urls=thumbnail_urls,
-            request_index=request_index,
-            sort=sort, direction=direction,
-        )
-        totals["anime_titles"] = len(collection_rows)
-        for video in videos:
-            folder_stats = folders.setdefault(video.root_folder, _empty_stats())
-            status = request_index.translation_statuses[video]
-            _add_video(folder_stats, video, status=status)
-            if is_root_video(video):
-                key = (
-                    "logical_unassigned"
-                    if insufficient_video_assignment(video) is not None
-                    else "logical_assigned"
-                )
-                folder_stats[key] = folder_stats.get(key, 0) + 1
-            _add_video(totals, video, separate_films=True, status=status)
-        completeness_status = hashing_status = None
-        try:
-            with sessions() as session:
-                completeness_status = completeness_summary(
-                    completeness_inventory(session, get_preferred_title_language(request)),
-                )
-        except SQLAlchemyError:
-            logger.warning("Completeness summary is unavailable", exc_info=True)
-        try:
-            with sessions() as session:
-                hashing_status = hash_progress(session)
-        except SQLAlchemyError:
-            logger.warning("SHA-256 progress is unavailable", exc_info=True)
-        return templates.TemplateResponse(request, "index.html", {
-            "completeness_summary": completeness_status,
-            "hash_progress": hashing_status,
-            "collections": collection_rows,
-            "hierarchy_statuses": hierarchy_statuses,
-            "naming_badges": naming_badges,
-            "media_statuses": media_statuses,
-            "metadata_badges": METADATA_BADGES,
-            "folders": sorted(folders.items()), "totals": totals, "message": message,
-            "error": error, "confirm_deletions": confirm_deletions,
-            "q": normalize_search_query(q),
-            "sort": sort, "direction": direction,
-            "search_sort": sort if explicit_sort else "",
-            "sort_url": lambda column: "/?" + urlencode({
-                "q": normalize_search_query(q), "sort": column,
-                "direction": toggled_direction(column, sort, direction),
-            }),
-        })
+        with reuse_episode_detections():
+            explicit_sort = sort is not None
+            sort, direction = normalize_group_sort(sort or "title", direction or "asc", "")
+            videos, request_index, media_statuses = _load_catalog_overview(sessions)
+            collection_titles, hierarchy_statuses, naming_badges = _load_collection_titles_with_artwork(sessions, include_naming=True)
+            thumbnail_urls = _catalog_thumbnail_urls(
+                collection_titles, settings.metadata_artwork_directory,
+            )
+            folders: dict[str, dict[str, int]] = {}
+            totals = _empty_stats()
+            collection_rows = _homepage_collection_rows(
+                videos,
+                collection_titles,
+                get_preferred_title_language(request),
+                thumbnail_urls=thumbnail_urls,
+                request_index=request_index,
+                sort=sort, direction=direction,
+            )
+            totals["anime_titles"] = len(collection_rows)
+            for video in videos:
+                folder_stats = folders.setdefault(video.root_folder, _empty_stats())
+                status = request_index.translation_statuses[video]
+                _add_video(folder_stats, video, status=status)
+                if is_root_video(video):
+                    key = (
+                        "logical_unassigned"
+                        if insufficient_video_assignment(video) is not None
+                        else "logical_assigned"
+                    )
+                    folder_stats[key] = folder_stats.get(key, 0) + 1
+                _add_video(totals, video, separate_films=True, status=status)
+            completeness_status = hashing_status = None
+            try:
+                with sessions() as session:
+                    completeness_status = completeness_summary(
+                        completeness_inventory(session, get_preferred_title_language(request)),
+                    )
+            except SQLAlchemyError:
+                logger.warning("Completeness summary is unavailable", exc_info=True)
+            try:
+                with sessions() as session:
+                    hashing_status = hash_progress(session)
+            except SQLAlchemyError:
+                logger.warning("SHA-256 progress is unavailable", exc_info=True)
+            return templates.TemplateResponse(request, "index.html", {
+                "completeness_summary": completeness_status,
+                "hash_progress": hashing_status,
+                "collections": collection_rows,
+                "hierarchy_statuses": hierarchy_statuses,
+                "naming_badges": naming_badges,
+                "media_statuses": media_statuses,
+                "metadata_badges": METADATA_BADGES,
+                "folders": sorted(folders.items()), "totals": totals, "message": message,
+                "error": error, "confirm_deletions": confirm_deletions,
+                "q": normalize_search_query(q),
+                "sort": sort, "direction": direction,
+                "search_sort": sort if explicit_sort else "",
+                "sort_url": lambda column: "/?" + urlencode({
+                    "q": normalize_search_query(q), "sort": column,
+                    "direction": toggled_direction(column, sort, direction),
+                }),
+            })
 
     @app.get("/folders/{folder:path}", response_class=HTMLResponse)
     def folder_detail(request: Request, folder: str):

@@ -949,3 +949,55 @@ def test_supplementary_title_get_shows_manual_ordinal_without_writes(performance
     assert 'name="manual_episode_number" value="2"' in editor
     assert not any(s.lstrip().upper().startswith(('INSERT', 'UPDATE', 'DELETE')) for s in statements)
     assert _semantic_snapshot(engine) == before
+
+
+def test_homepage_reuses_filename_detection_without_sharing_numbering_authority(
+    performance_app, monkeypatch,
+):
+    from app import catalog
+
+    web_app, ids = performance_app
+    engine = web_app.state.sessions.kw["bind"]
+    filename = "Show - 01.mkv"
+    with Session(engine) as session:
+        alternate = Video(
+            catalog_title_id=ids["title"], catalog_collection_id=ids["collection"],
+            relative_path=f"Anime/Performance Show/Season 1/Alternate/{filename}",
+            root_folder="Anime", filename=filename, size=1, mtime_ns=1,
+            file_type="episode", season_episode_number=2, episode_number_manual_override=2,
+        )
+        session.add(alternate)
+        session.commit()
+        alternate_id = alternate.id
+
+    parser_runs = 0
+    original = catalog._detect_episode_number
+
+    def count_detection(name):
+        nonlocal parser_runs
+        if name == filename:
+            parser_runs += 1
+        return original(name)
+
+    monkeypatch.setattr(catalog, "_detect_episode_number", count_detection)
+    endpoint = next(route.endpoint for route in web_app.routes if route.path == "/")
+
+    def get_episode_total():
+        response = endpoint(_request(web_app, "/"))
+        assert response.status_code == 200
+        row, = response.context["collections"]
+        return row["group"].episodes
+
+    assert get_episode_total() == 2  # The identical basename has two effective numbers.
+    assert parser_runs == 1
+
+    with Session(engine) as session:
+        alternate = session.get(Video, alternate_id)
+        alternate.season_episode_number = 1
+        alternate.episode_number_manual_override = 1
+        session.commit()
+
+    assert get_episode_total() == 1
+    assert parser_runs == 2
+    catalog.detect_episode_number(filename)
+    assert parser_runs == 3  # Calls outside the homepage scope parse independently.

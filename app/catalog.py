@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from decimal import Decimal
 from datetime import datetime, timezone
@@ -1760,8 +1762,34 @@ def _exact_supplementary_detection(stem: str) -> EpisodeNumberDetection | None:
     return None
 
 
+_episode_detections: ContextVar[dict[str, EpisodeNumberDetection] | None] = ContextVar(
+    "episode_detections", default=None,
+)
+
+
+@contextmanager
+def reuse_episode_detections() -> Iterator[None]:
+    """Share raw filename evidence for a single homepage request."""
+    token = _episode_detections.set({})
+    try:
+        yield
+    finally:
+        _episode_detections.reset(token)
+
+
 def detect_episode_number(filename: str) -> EpisodeNumberDetection:
     """Bezpečně rozliší standardní, variantní a další nekanonické číslování."""
+    detections = _episode_detections.get()
+    if detections is None:
+        return _detect_episode_number(filename)
+    detection = detections.get(filename)
+    if detection is None:
+        detection = _detect_episode_number(filename)
+        detections[filename] = detection
+    return detection
+
+
+def _detect_episode_number(filename: str) -> EpisodeNumberDetection:
     stem = PurePosixPath(filename).stem
     if match := SXXEXX_BRACKETED_SUPPLEMENTARY.search(stem):
         title_candidate = match.group("title").lstrip(" -_.").strip() or None
