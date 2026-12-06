@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 import unicodedata
-from typing import Mapping
+from typing import Iterable, Mapping
 from urllib.parse import urlencode
 
 from .hierarchy import parse_explicit_part
@@ -221,6 +221,14 @@ def diagnostic_messages(diagnostics):
     return tuple(messages)
 
 
+def _is_default_candidate(resolution: PhysicalNameResolution, raw_text: str, kind: str, source_title_id: int | None) -> bool:
+    return (
+        kind == 'romaji'
+        and resolution.default_candidate == raw_text
+        and resolution.metadata_source_title_id == source_title_id
+    )
+
+
 def make_naming_candidate(context,key,raw_text,kind,*,source_title_id=None,source_label='',candidate_key=None,resolutions=None,files_by_owner=None):
     sanitized=sanitize_component(raw_text)
     diagnostics=list(sanitized.diagnostics)
@@ -240,15 +248,15 @@ def make_naming_candidate(context,key,raw_text,kind,*,source_title_id=None,sourc
     return NamingCandidate(candidate_key or _hash([kind,source_title_id,identity,raw_text]),kind,raw_text,source_title_id,source_label,sanitized,max_bytes,
         sanitized.valid and not any(d.severity=='error' for d in diagnostics),tuple(diagnostics),diagnostic_messages(diagnostics),
         selected=bool(choice and choice.choice_kind==kind and choice.physical_text==raw_text),
-        is_default=kind=='romaji' and resolutions[key].default_candidate==raw_text and resolutions[key].metadata_source_title_id==source_title_id)
+        is_default=_is_default_candidate(resolutions[key], raw_text, kind, source_title_id))
 
 
-def _candidates(context,key,resolutions,files_by_owner):
+def _candidates(context,key,resolutions,files_by_owner,*,badge_only=False):
     r=resolutions[key]
     sources=[]
     if r.metadata_source_title_id is not None:
         sources=[r.metadata_source_title_id]
-    elif key[0]=='collection':
+    elif not badge_only and key[0]=='collection':
         ids=context.physical.collections[key[1]]
         main=[id for id in ids if context.physical.titles[id].part_type in MAIN_CONTENT_PART_TYPES]
         sources=main or [id for id in ids if context.physical.titles[id].part_type=='film']
@@ -260,12 +268,19 @@ def _candidates(context,key,resolutions,files_by_owner):
     for id in sorted(sources):
         t=context.physical.titles[id];e=context.titles[id]
         if not t.metadata_identity or 'metadata_payload_mismatch' in t.metadata_diagnostics: continue
+        if badge_only:
+            if t.romaji and _is_default_candidate(r, t.romaji.strip(), 'romaji', id):
+                add(t.romaji, 'romaji', id, explicit_key='romaji')
+            continue
         label=f'{e.local_title} · {t.metadata_identity[0]} #{t.metadata_identity[1]} · část #{id}'
         add(t.romaji,'romaji',id,label)
         add(e.english,'english',id,label)
         for synonym in sorted(set(e.synonyms)): add(synonym,'synonym',id,label)
-    current,label=_current(context,key)
-    add(current,'current',label=label)
+    if not badge_only or candidates:
+        current,label=_current(context,key)
+        add(current,'current',label=label,explicit_key='current' if badge_only else None)
+    if badge_only:
+        return tuple(candidates)
     if 'season_only_multiple_parts' in r.diagnostics or (key[0]=='title' and r.choice and r.choice.choice_kind=='parent_prefix'):
         # The shared basis contract defines current eligibility, including own
         # metadata and effective Part changes. Historical source IDs stay only
@@ -295,41 +310,121 @@ def _badge(state,count,href):
     return NamingBadge(state,{'ok':'Pojmenování OK','review':'Pojmenování: kontrola','problem':'Pojmenování: problém'}[state],{'ok':'success','review':'warning','problem':'error'}[state],count,href)
 
 
+def _resolve_review_inputs(context):
+    keys = [('collection', id) for id in sorted(context.collections)]
+    keys.extend(('title', id) for id in sorted(context.titles))
+    resolutions = {key: resolve_physical_name(context.physical, *key) for key in keys}
+    return resolutions, _index_files(context, resolutions)
+
+
+def _effective_candidate(context, key, resolutions, files_by_owner):
+    resolution = resolutions[key]
+    if not resolution.effective_text:
+        return None
+    return make_naming_candidate(
+        context, key, resolution.effective_text,
+        resolution.choice.choice_kind if resolution.choice else 'romaji',
+        candidate_key='effective', resolutions=resolutions, files_by_owner=files_by_owner,
+    )
+
+
+def _review_reasons(
+    resolution: PhysicalNameResolution,
+    candidates: tuple[NamingCandidate, ...],
+    effective: NamingCandidate | None,
+    warnings: tuple[PlannerNamingWarning, ...],
+) -> tuple[str, ...]:
+    if resolution.authority == 'inherited' and resolution.choice is None:
+        return ()
+    reasons = []
+    if effective is not None and not effective.can_confirm:
+        reasons.append('component_invalid')
+    if resolution.choice:
+        if not resolution.basis_matches:
+            reasons.append(
+                'structural_context_changed' if resolution.diagnostics == ('structural_context_changed',)
+                else 'basis_mismatch'
+            )
+    else:
+        if resolution.diagnostics:
+            reasons.append(next(
+                (code for code in ('authority_ambiguous', 'season_only_multiple_parts')
+                 if code in resolution.diagnostics),
+                'unavailable',
+            ))
+        romaji = next((candidate for candidate in candidates if candidate.is_default), None)
+        current = next((candidate for candidate in candidates if candidate.kind == 'current' and candidate.can_confirm), None)
+        if romaji and romaji.sanitized.requires_readability_review:
+            reasons.append('readability')
+        if romaji and current and romaji.sanitized.chars and current.sanitized.chars:
+            default_length = romaji.sanitized.chars
+            current_length = current.sanitized.chars
+            if default_length - current_length >= 10 or current_length * 10 <= default_length * 7:
+                reasons.append('shorter_current')
+    if warnings:
+        reasons.append('planner_warning')
+    return tuple(reasons)
+
+
+def _review_state(reasons: tuple[str, ...]) -> str:
+    return 'problem' if 'component_invalid' in reasons else 'review' if reasons else 'ok'
+
+
+def _collection_badges(
+    context: NamingReviewContext,
+    pending: Iterable[tuple[int | None, str]],
+) -> dict[int, NamingBadge]:
+    states_by_collection: dict[int | None, list[str]] = {}
+    for collection_id, state in pending:
+        states_by_collection.setdefault(collection_id, []).append(state)
+    badges = {}
+    for collection_id, collection in context.collections.items():
+        states = states_by_collection.get(collection_id, ())
+        state = 'problem' if 'problem' in states else 'review' if states else 'ok'
+        label = collection.manual_display_title or collection.local_title
+        href = '/naming-review?' + urlencode({
+            'q': label, 'collection_id': collection_id, **({'status': 'all'} if state == 'ok' else {}),
+        })
+        badges[collection_id] = _badge(state, len(states), href)
+    return badges
+
+
+def build_collection_naming_badges(context: NamingReviewContext) -> dict[int, NamingBadge]:
+    """Project the Naming Review decisions needed by the collection overview."""
+    resolutions, files_by_owner = _resolve_review_inputs(context)
+    pending: list[tuple[int | None, str]] = []
+    for key, resolution in resolutions.items():
+        if resolution.authority == 'inherited' and resolution.choice is None:
+            continue
+        # A reviewed choice uses its stored authority; suggestions only affect unconfirmed names.
+        candidates = () if resolution.choice else _candidates(
+            context, key, resolutions, files_by_owner, badge_only=True,
+        )
+        effective = _effective_candidate(context, key, resolutions, files_by_owner)
+        reasons = _review_reasons(resolution, candidates, effective, ())
+        if reasons:
+            collection_id = key[1] if key[0] == 'collection' else context.physical.titles[key[1]].collection_id
+            pending.append((collection_id, _review_state(reasons)))
+    return _collection_badges(context, pending)
+
+
 def build_naming_review(context: NamingReviewContext, *, planner_warnings=None) -> NamingReviewIndex:
     planner_warnings=planner_warnings or {}
-    keys=[('collection',id) for id in sorted(context.collections)]+[('title',id) for id in sorted(context.titles)]
-    resolutions={k:resolve_physical_name(context.physical,*k) for k in keys}
-    files_by_owner = _index_files(context, resolutions)
+    resolutions, files_by_owner = _resolve_review_inputs(context)
     units={}
-    for key in keys:
-        r=resolutions[key]
+    for key, r in resolutions.items():
         cid=key[1] if key[0]=='collection' else context.physical.titles[key[1]].collection_id
         c=context.collections.get(cid)
         label=(c.manual_display_title or c.local_title) if c else 'Bez kolekce'
         title=context.physical.titles[key[1]] if key[0]=='title' else None
         candidates=_candidates(context,key,resolutions,files_by_owner)
-        effective=make_naming_candidate(context,key,r.effective_text,r.choice.choice_kind if r.choice else 'romaji',candidate_key='effective',resolutions=resolutions,files_by_owner=files_by_owner) if r.effective_text else None
-        reasons=[]
-        inherited=r.authority=='inherited' and r.choice is None
-        if not inherited:
-            if effective is not None and not effective.can_confirm: reasons.append('component_invalid')
-            if r.choice:
-                if not r.basis_matches: reasons.append('structural_context_changed' if r.diagnostics==('structural_context_changed',) else 'basis_mismatch')
-            else:
-                if r.diagnostics:
-                    reasons.append(next((x for x in ('authority_ambiguous','season_only_multiple_parts') if x in r.diagnostics),'unavailable'))
-                romaji=next((c for c in candidates if c.is_default),None)
-                current=next((c for c in candidates if c.kind=='current' and c.can_confirm),None)
-                if romaji and romaji.sanitized.requires_readability_review: reasons.append('readability')
-                if romaji and current and romaji.sanitized.chars and current.sanitized.chars:
-                    a,b=romaji.sanitized.chars,current.sanitized.chars
-                    if a-b>=10 or b*10<=a*7: reasons.append('shorter_current')
-        warnings=tuple(planner_warnings.get(key,()))
-        if warnings and not inherited: reasons.append('planner_warning')
-        state='problem' if 'component_invalid' in reasons else 'review' if reasons else 'ok'
+        effective = _effective_candidate(context, key, resolutions, files_by_owner)
+        warnings = tuple(planner_warnings.get(key, ()))
+        reasons = _review_reasons(r, candidates, effective, warnings)
+        state = _review_state(reasons)
         units[key]=NamingReviewUnit(key,cid,label,context.titles[key[1]].local_title if title else None,
             'Root' if title is None else 'Title prefix' if title.part_type in MAIN_CONTENT_PART_TYPES else 'Supplementary prefix',
-            r,candidates,effective,tuple(reasons),bool(reasons) and not inherited,state,_fingerprint(context,key,candidates),
+            r,candidates,effective,reasons,bool(reasons),state,_fingerprint(context,key,candidates),
             planner_warnings=warnings,deferred_file_count=context.titles[key[1]].deferred_file_count if title else 0)
     dependents={}
     for key,u in tuple(units.items()):
@@ -340,13 +435,7 @@ def build_naming_review(context: NamingReviewContext, *, planner_warnings=None) 
     for key,children in dependents.items():
         units[key]=replace(units[key],dependents=tuple(children),dependent_labels=tuple(units[child].title_label or units[child].collection_label for child in children))
     pending=tuple(u for u in units.values() if u.actionable)
-    collection_badges={}
-    for id in context.collections:
-        work=[u for u in pending if u.collection_id==id]
-        state='problem' if any(u.status=='problem' for u in work) else 'review' if work else 'ok'
-        label=context.collections[id].manual_display_title or context.collections[id].local_title
-        href='/naming-review?'+urlencode({'q':label,'collection_id':id,**({'status':'all'} if state=='ok' else {})})
-        collection_badges[id]=_badge(state,len(work),href)
+    collection_badges = _collection_badges(context, ((unit.collection_id, unit.status) for unit in pending))
     title_badges={}
     for id in context.titles:
         u=units['title',id];parent=units[u.resolution.dependency] if u.resolution.dependency else u

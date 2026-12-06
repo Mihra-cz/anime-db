@@ -142,6 +142,7 @@ from .hierarchy_review import (
     video_source_collections,
 )
 from .hierarchy_review_presentation import (
+    HierarchyReviewCollectionPresentation,
     build_hierarchy_review_collection_presentation,
 )
 from .status_presentation import METADATA_BADGES, media_collection_badge
@@ -237,7 +238,7 @@ from .models import (
     ExternalTitleLink, InternalSubtitle, TitleMetadata,
     UnresolvedExternalSubtitle, Video, VideoVariantGroup, utc_now,
 )
-from .naming_review import build_naming_review
+from .naming_review import build_collection_naming_badges, build_naming_review
 from .naming_review_web import install_naming_review_routes
 from .layout_review import aggregate_naming_badge, build_layout_review
 from .layout_review_service import layout_review_context_from_models
@@ -421,6 +422,18 @@ def _homepage_collection_rows(
     return rows
 
 
+def _collection_titles_and_hierarchy(
+    collections: list[CatalogCollection],
+) -> tuple[dict[int, tuple[CatalogTitle, ...]], dict[int, HierarchyReviewCollectionPresentation]]:
+    return (
+        {collection.id: tuple(collection.titles) for collection in collections},
+        {
+            collection.id: build_hierarchy_review_collection_presentation(collection)
+            for collection in collections
+        },
+    )
+
+
 def _load_collection_titles_with_artwork(
     sessions, collection_ids: set[int] | None = None, *, include_naming: bool = False,
 ):
@@ -444,24 +457,28 @@ def _load_collection_titles_with_artwork(
             joinedload(CatalogCollection.titles).joinedload(CatalogTitle.physical_layout_choice),
             joinedload(CatalogCollection.titles).joinedload(CatalogTitle.collection),
             joinedload(CatalogCollection.titles).joinedload(CatalogTitle.videos).joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
-            joinedload(CatalogCollection.titles).joinedload(CatalogTitle.videos).joinedload(Video.duplicate_of).joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
+            joinedload(CatalogCollection.titles).joinedload(CatalogTitle.videos).joinedload(Video.duplicate_of).options(
+                joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
+                joinedload(Video.catalog_collection),
+            ),
         )
     with sessions() as session:
-        collections = session.scalars(statement).unique().all()
-        values = (
-            {collection.id: tuple(collection.titles) for collection in collections},
-            {
-                collection.id: build_hierarchy_review_collection_presentation(
-                    collection
-                ) for collection in collections
-            },
-        )
-        if include_naming:
-            context = layout_review_context_from_models(collections, [title for collection in collections for title in collection.titles])
-            layout = build_layout_review(context)
-            badges = build_naming_review(context.naming).collection_badges
-            return (*values, {cid: aggregate_naming_badge(badge, layout, collection_id=cid) for cid, badge in badges.items()})
-        return values
+        collections = list(session.scalars(statement).unique().all())
+        if not include_naming:
+            return _collection_titles_and_hierarchy(collections)
+
+    # The homepage eagerly loads the complete graph above. Release the read
+    # transaction before deriving hierarchy, naming and layout from those rows.
+    titles, hierarchy = _collection_titles_and_hierarchy(collections)
+    context = layout_review_context_from_models(
+        collections, [title for collection_titles in titles.values() for title in collection_titles],
+    )
+    layout = build_layout_review(context)
+    badges = build_collection_naming_badges(context.naming)
+    return titles, hierarchy, {
+        cid: aggregate_naming_badge(badge, layout, collection_id=cid)
+        for cid, badge in badges.items()
+    }
 
 
 def _catalog_thumbnail_urls(

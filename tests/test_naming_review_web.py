@@ -494,3 +494,151 @@ def test_historical_parent_snapshot_does_not_offer_ineligible_fresh_parents(web,
         assert post(app,client,'title',child_id,'english').status_code==303
         assert post(app,client,'title',child_id,'romaji').status_code==303
     assert snapshot(app)==before
+
+
+def test_homepage_badges_match_full_review_without_editor_work(web, monkeypatch):
+    import os
+
+    from app import main as web_routes
+    from app.physical_naming_service import confirm_physical_naming_choice
+    from app.tools import hash_catalog
+
+    app, client, (root_id, main_id) = web
+    engine = app.state.sessions.kw["bind"]
+    api, _ = review_api()
+
+    with app.state.sessions() as session:
+        root = session.get(CatalogCollection, root_id)
+        main = session.get(CatalogTitle, main_id)
+        primary, = main.videos
+        confirm_physical_naming_choice(session, root, "Confirmed root", "custom", now=NOW)
+        bd = primary.video_variant_group
+        tv = VideoVariantGroup(catalog_title=main, manual_label="TV", verified_at=NOW)
+        session.add(tv)
+        inherited = title(session, root, "Inherited NCOP", kind="bonus", metadata=False)
+        split = collection(session, "Split collection")
+        split.hierarchy_status = "conflict"
+        part = title(session, split, "Part 1", season=2, part=1, kind="part")
+        title(session, split, "Part 2", season=2, part=2, kind="part", metadata=False)
+        bonus = title(session, split, "OVA", season=2, kind="ova")
+        ambiguous = title(session, split, "Ambiguous NCED", season=2, kind="bonus", metadata=False)
+        unassigned = Video(
+            catalog_collection=split, filename="OVA 01.mkv", relative_path="Split collection/OVA 01.mkv",
+            root_folder=split.relative_root_path, size=1, mtime_ns=1,
+            content_type_manual="ova", episode_number_manual_override=1,
+        )
+        session.add(unassigned)
+        problem = collection(session, "Too long")
+        long_title = title(session, problem, "Long title")
+        long_title.metadata_record.title_romaji = "長" * 100
+
+        for n, (owner, child, attrs) in enumerate((
+            (root, main, {"media_part_number": 2, "video_variant_group": bd}),
+            (root, main, {"media_part_number": 1, "video_variant_group": tv}),
+            (root, main, {"duplicate_of": primary, "media_part_number": 1}),
+            (root, inherited, {"content_type_manual": "ncop"}),
+            (split, part, {}),
+            (split, bonus, {"content_type_manual": "ova", "episode_number_manual_override": 1,
+                            "duplicate_of": unassigned}),
+            (split, ambiguous, {"content_type_manual": "nced"}),
+            (problem, long_title, {}),
+        )):
+            filename = f"Episode-{n}-01.mkv"
+            session.add(Video(
+                catalog_collection=owner, catalog_title=child, filename=filename,
+                relative_path=f"{owner.relative_root_path}/{filename}",
+                root_folder=owner.relative_root_path, size=1, mtime_ns=1,
+                file_type="episode", season_episode_number=1, **attrs,
+            ))
+        session.commit()
+        split_id, problem_id = split.id, problem.id
+        inherited_id, ambiguous_id = inherited.id, ambiguous.id
+
+    before = snapshot(app)
+    assert client.get("/").status_code == 200  # Same warm Completeness state for both runs.
+    captured = []
+    loader = web_routes._load_collection_titles_with_artwork
+
+    def capture_badges(*args, **kwargs):
+        result = loader(*args, **kwargs)
+        captured.append((
+            {key: (value.badge, value.soft_badge, value.requires_review)
+             for key, value in result[1].items()},
+            result[2],
+        ))
+        return result
+
+    monkeypatch.setattr(web_routes, "_load_collection_titles_with_artwork", capture_badges)
+    statements = []
+
+    def record(_conn, _cursor, statement, _params, _context, _many):
+        assert statement.lstrip().upper().startswith("SELECT")
+        statements.append(statement)
+
+    def run_home():
+        statements.clear()
+        event.listen(engine, "before_cursor_execute", record)
+        try:
+            page = client.get("/")
+        finally:
+            event.remove(engine, "before_cursor_execute", record)
+        assert page.status_code == 200
+        return page.content, list(statements), captured[-1]
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(
+            web_routes, "build_collection_naming_badges",
+            lambda context: api.build_naming_review(context).collection_badges,
+        )
+        expected_page, baseline_sql, (expected_hierarchy, expected_badges) = run_home()
+
+    original_hierarchy = web_routes.build_hierarchy_review_collection_presentation
+    original_candidate = api.make_naming_candidate
+
+    def check_detached_hierarchy(collection):
+        assert engine.pool.checkedout() == 0
+        return original_hierarchy(collection)
+
+    def check_preview_kind(context, key, raw_text, kind, **kwargs):
+        assert kind in {"romaji", "current"} or kwargs.get("candidate_key") == "effective"
+        assert engine.pool.checkedout() == 0
+        return original_candidate(context, key, raw_text, kind, **kwargs)
+
+    def forbid_editor_fingerprint(*args, **kwargs):
+        pytest.fail("Homepage built a Naming Review fingerprint")
+
+    def forbid_media_hash(*args, **kwargs):
+        pytest.fail("Homepage started hashing a media file")
+
+    media_root = os.fspath(app.state.settings.anime_path)
+
+    def guard_media(method):
+        def guarded(path, *args, **kwargs):
+            if isinstance(path, (str, bytes, os.PathLike)):
+                value = os.fsdecode(path)
+                assert value != media_root and not value.startswith(media_root + os.sep)
+            return method(path, *args, **kwargs)
+        return guarded
+
+    with monkeypatch.context() as checks:
+        checks.setattr(web_routes, "build_hierarchy_review_collection_presentation", check_detached_hierarchy)
+        checks.setattr(api, "make_naming_candidate", check_preview_kind)
+        checks.setattr(api, "_fingerprint", forbid_editor_fingerprint)
+        checks.setattr(hash_catalog, "_digest", forbid_media_hash)
+        for name in ("open", "stat", "lstat", "scandir", "listdir"):
+            checks.setattr(os, name, guard_media(getattr(os, name)))
+        page, optimized_sql, (hierarchy, badges) = run_home()
+
+    assert page == expected_page
+    assert hierarchy == expected_hierarchy
+    assert badges == expected_badges
+    assert set(badges) == {root_id, split_id, problem_id}
+    assert badges[problem_id].severity == "error"
+    assert badges[split_id].href.startswith("/naming-review/layout?")
+    assert hierarchy[split_id][0].severity == "error"
+    assert optimized_sql == baseline_sql
+    assert snapshot(app) == before
+    assert unit(app, "collection", root_id).resolution.effective_text == "Confirmed root"
+    assert unit(app, "title", inherited_id).resolution.dependency == ("title", main_id)
+    assert "season_only_multiple_parts" in unit(app, "title", ambiguous_id).reasons
+    assert client.get("/naming-review?status=all").status_code == 200
