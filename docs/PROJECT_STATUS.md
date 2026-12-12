@@ -59,14 +59,40 @@ vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
 `e8b0a9b` s webovým hotfixem dokládá
 [produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
+### Nexus po V6.5-F4 a servisní stránce — 12. 12. 2026
+
+Stav podle závěrečného produkčního reportu k nasazení F4 a servisní stránky.
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Commit [da4b2822a15395f5b536beaa6c9e1b96175115c7](https://github.com/Mihra-cz/anime-db/commit/da4b2822a15395f5b536beaa6c9e1b96175115c7), image `anime-db:v6-da4b282`, Approved V2 `generation-49338dd5d6978823f6904465`. |
+| Provoz | Nginx 1.30.8, guard NORMAL, NAS CIFS read-only, RW mount odpojený. Běžný provoz aplikace obnoven. |
+| SQLite | Schema v9, integrita OK. Produkční SQLite byla během nasazení zachována. |
+| SHA-256 | Pokrytí 3 095 / 3 095 způsobilých video cest a 2 642 / 2 642 cest externích titulků, celkem 5 737 / 5 737 katalogizovaných cest. Bez chybějících způsobilých cest. Katalog obsahuje 5 673 různých hodnot SHA-256. Rozdíl 64 odpovídá opakovaným výskytům stejných hodnot. |
+| Hash timer | `animedb-hash-catalog.timer` je `disabled/inactive`. |
+| Servisní stránka | Nový maintenance status rozlišuje plánovanou údržbu, nedostupnost aplikace a stav s neznámou příčinou. Během odstávky s platným markerem vracel ještě původní edge HTTP 503. Po řízeném přestavění edge vrátil nový `/_service/maintenance.json` s markerem HTTP 200 s `Cache-Control: no-store` a po jeho odstranění HTTP 404. Aplikace po obnovení vrací HTTP 200. Zobrazení plánované údržby novou stránkou při skutečné odstávce dosud nebylo produkčně ověřeno; rozlišení stavů pokrývají testy. [Provoz servisní stránky](../deploy/nexus/service-edge/README.md) |
+
+**Implementace F4.** Hostitelský koordinátor váže automatické doplnění SHA na
+konkrétní dokončenou E7 reorganizaci. Životní cyklus kontroluje odpovídající
+guard NORMAL a Approved V2, NAS RO, běžící aplikaci a pokrytí katalogu.
+Umí bezpečně pokračovat po restartu a po ověření úplnosti deaktivovat
+timer, který převzal pro daný běh. Ruční spuštění zůstává k dispozici.
+[Provoz SHA katalogu](../deploy/nexus/docs/HASH_CATALOG.md)
+
+**Rozsah ověření F4.** Syntetické testy životního cyklu prošly. Produkční
+report potvrzuje nasazení, úplné pokrytí a stav timeru. Automatická aktivace
+po nové skutečné produkční E7 reorganizaci zatím nebyla end-to-end ověřena.
+
 ### Nexus po V6.5-C2D a F3 — stav ověřený 12. 12. 2026
+
+Historický checkpoint před nasazením F4 a nové servisní stránky.
 
 | Oblast | Ověřený stav |
 | --- | --- |
 | Release | Aktivní `src` na `643034e40958e50c6efb3784bb25d68ec07a6a1e`. App a schválený hash worker používají `anime-db:v6-643034e` s image ID `sha256:4c361538a33852e1278056882e1793c2a539c97092cebdc7afc183bd518dc7fa`. Approved V2 `generation-28a1c2818e03215c66238b69`. |
 | Provoz | Nginx 1.30.8. `/`, `/health` a `/_service/app-health` vrátily HTTP 200. Guard NORMAL, NAS CIFS a bind do app pouze pro čtení, RW mount nepřipojený a koordinátor neaktivní. Restic snapshot `00c473ac` byl uložen v 03:35 CET. |
 | SQLite | `user_version=9`, `journal_mode=delete`, `integrity_check=ok` a žádná porušení cizích klíčů. Otisk, velikost, časy a inode DB se během uzavření F3 shodovaly. |
-| SHA-256 | 3 095 / 3 095 způsobilých video cest a 2 642 / 2 642 cest externích titulků. Celkem 5 737 platných unikátních hashů, bez chybějících cest a osiřelých záznamů. Všech 3 146 řádků ze zálohy před C2D je zachováno včetně metadat. |
+| SHA-256 | 3 095 / 3 095 způsobilých video cest a 2 642 / 2 642 cest externích titulků. Celkem 5 737 jedinečných cest s platným uloženým hashem, bez chybějících cest a osiřelých záznamů. Všech 3 146 řádků ze zálohy před C2D je zachováno včetně metadat. |
 | Systemd | `animedb-hash-catalog.timer` je od 17:15 CET `disabled/inactive`. Service je `static/inactive` s posledním úspěšným výsledkem. Jde o plánované ukončení jednorázového doplňování. [Provoz SHA katalogu](../deploy/nexus/docs/HASH_CATALOG.md) |
 
 **C2D dne 6. 12. 2026 — PASS.** Nasazené C2A a C2B snížily TTFB

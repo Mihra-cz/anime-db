@@ -48,7 +48,7 @@
 | Fyzické změny | Ověřené části V6 E7, `RENAME_NOREPLACE`, ochrana SQLite |
 | Prázdné zdrojové složky | Relevantní mechanismy E7H s ochranou kořene IMPORT |
 | Completeness | Nasazeno od D5. Pravidla logických mezer a pracovní rozhodnutí již existují. |
-| SHA-256 katalog | F1/F2 nasazeny. Pokrytí se doplňuje postupně; `IMPORT` je z katalogizačních dávek vyloučen |
+| SHA-256 katalog | F1–F3 dokončeny s úplným pokrytím způsobilých cest k 12. 12. 2026. F4 je nasazená pro doplnění po nové dokončené E7. `IMPORT` je z katalogizačních dávek vyloučen. [Provozní kontrakt](../deploy/nexus/docs/HASH_CATALOG.md) |
 
 ## 5. Co rozhodne až technický návrh V7
 

@@ -225,8 +225,10 @@ nepředstírej úspěch full suite a neřiď se historickým počtem testů.
 
 ## 10. Bezpečnost V6
 
-- V6 probíhá podle ROADMAP; fyzická reorganizace zatím není implementovaná
-  funkcionalita. Schválená naming pravidla jsou pouze v V6_NAMING_CONTRACT;
+- Jednorázová reorganizace V6 je produkčně uzavřená od 22. 11. 2026.
+  Každý další běh vyžaduje samostatné schválení.
+  [Doklad o produkčním uzavření](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md)
+- Schválená naming pravidla jsou pouze v V6_NAMING_CONTRACT;
   neschválené návrhy za kontrakt nevydávej.
 - Canonical fyzická cesta a název souboru jsou deterministickou projekcí
   authoritative DB stavu, nikdy novým zdrojem identity. Chybějící nebo

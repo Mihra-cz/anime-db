@@ -6,20 +6,30 @@ Tento dokument předává aktuální práci ve V6.5 a zachovává kontext uzavř
 
 ## Aktuální předání — 12. 12. 2026
 
-Nexus běží na `643034e40958e50c6efb3784bb25d68ec07a6a1e` s image
-`anime-db:v6-643034e` a Approved V2 `generation-28a1c2818e03215c66238b69`.
-A1–A3 i D1–D5 jsou dokončené. C1 uzavřela diagnostiku a po nasazení C2A a C2B
-prošlo C2D dne 6. 12. 2026. Oba výkonnostní cíle jsou splněné a C2C je odloženo.
+Nexus běží na `da4b2822a15395f5b536beaa6c9e1b96175115c7` s image
+`anime-db:v6-da4b282` a Approved V2 `generation-49338dd5d6978823f6904465`.
+Nginx 1.30.8, guard NORMAL, NAS CIFS RO, RW mount odpojený, aplikace zpět
+v běžném provozu. Produkční SQLite byla zachována, schema v9 a integrita OK.
 
-F1/F2 jsou provozně ověřeny. F3 uzavřela prvotní katalog V6.5-F po potvrzení
-100% pokrytí v produkční SQLite. Jednorázový hash timer je deaktivovaný a worker je dál
-k dispozici pro řízené doplnění dosud nehashovaných cest. Automatický životní
-cyklus po budoucí reorganizaci je nově plánovaná F4 a zatím neexistuje.
-[Provozní stav a datovaná měření](PROJECT_STATUS.md#nexus-po-v65-c2d-a-f3--stav-ověřený-12-12-2026)
+A1–A3 i D1–D5 jsou dokončené. C1 uzavřela diagnostiku, C2A a C2B jsou nasazené
+a C2D splnila oba výkonnostní cíle. C2C je odloženo. F1–F3 jsou dokončené.
+SHA katalog pokrývá všech 5 737 způsobilých cest a timer je `disabled/inactive`.
 
-Další etapa je **V6.5-H**, ověření historických datových nálezů. Následují
-E, zbývající H, potřebné zjednodušení a konsolidace B/G a příprava V7.
-[Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
+**F4 je nasazená a syntetické testy prošly.** Automatické doplnění SHA se váže
+na konkrétní dokončený E7 běh a má bezpečné pokračování po restartu i automatické
+ukončení. Ruční spuštění zůstává dostupné. Aktivace po nové skutečné
+produkční E7 reorganizaci zatím nebyla end-to-end ověřena.
+[Provoz SHA katalogu](../deploy/nexus/docs/HASH_CATALOG.md)
+
+**Servisní stránka H je nasazená.** Nový stav rozlišuje plánovanou údržbu,
+nedostupnost aplikace a neznámou příčinu. Produkčně byl ověřen nový endpoint
+`maintenance.json`, HTTP 503 během odstávky a HTTP 200 po obnovení aplikace.
+Zobrazení údržby novou stránkou při skutečné odstávce zatím ověřeno nebylo.
+[Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-f4-a-servisní-stránce--12-12-2026)
+
+Další práce je **V6.5-H**, ověření aktuálnosti historických datových nálezů.
+Následují plánovaný CSV export E, zbývající pracovní rozhodnutí H, otevřené
+B/G a příprava V7. [Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
 
 ## Předání po D5 — historický stav k 6. 12. 2026
 
@@ -102,7 +112,8 @@ persistovaná. NexusSTAT řešte v jeho vlastním projektu.
 
 - AnimeDB je osobní katalog. Návrh má zjednodušit práci správce a chránit
   existující média, SQLite a schválená lidská rozhodnutí.
-- Ruční rozhodnutí má přednost. Automatika vyžaduje jednoznačnou evidenci.
+- Ruční rozhodnutí má přednost. Automatika jedná na základě jednoznačné
+  evidence a v rozsahu schváleného rozhodnutí.
   Neznámé údaje ponechte neznámé a nejednoznačné případy dejte do Review.
   Kandidáti metadat nemají autoritu confirmed vazby.
 - Chraňte logické identity Collection, Title, Season, Part, Media Part,
@@ -177,8 +188,9 @@ stručné úplné předání.
 ## 5. Navazující práce V6.5
 
 Stavy etap a pořadí práce udržuje [ROADMAP](ROADMAP.md#v65--údržba-ux-výkon-a-práce-s-katalogem).
-Diagnostika C1 má popsat cenu jednotlivých kroků požadavku před změnou kódu.
-Podklady pro konkrétní datové nálezy vyžadují kontrolu aktuální evidence.
+Prvním krokem v H je porovnat historické případy s aktuální evidencí a zjistit,
+které nesoulady přetrvávají.
+[Historické datové nálezy](PROJECT_STATUS.md#pre-v6-closure-checkpoint)
 
 ## 6. UX filozofie a návaznost na V7
 
@@ -227,18 +239,24 @@ Před návrhem ověř aktuální SHA živého GitHub main
 (https://github.com/Mihra-cz/anime-db/commits/main/) a přečti ROADMAP,
 její skutečný backlog V6.5, PROJECT_STATUS a datovaný closure report.
 
-Výchozí stav předání k 12. 12. 2026 je C2D a F3. Produkční commit je
-643034e40958e50c6efb3784bb25d68ec07a6a1e. C1 je dokončena, C2A a C2B
-jsou nasazené a C2D prošlo. C2C je odloženo. V6.5-F1–F3 jsou dokončeny a timer
-jednorázového SHA-256 katalogu je deaktivovaný. F4 je pouze plánovaná.
-Zachovej ruční autoritu, logickou hierarchii, subtitle facts a samostatný V7.
+Výchozí produkční stav k 12. 12. 2026 je commit
+da4b2822a15395f5b536beaa6c9e1b96175115c7, image anime-db:v6-da4b282
+a Approved V2 generation-49338dd5d6978823f6904465.
+V6.5-F1–F3 jsou dokončené, katalog je úplný a hash timer je disabled/inactive.
+F4 a servisní stránka H jsou nasazené. Syntetické testy F4 prošly.
+Automatická aktivace po nové skutečné produkční E7 nebyla end-to-end ověřena.
+U servisní stránky byl ověřen endpoint maintenance.json, HTTP 503 během odstávky
+a HTTP 200 po obnovení. Zobrazení údržby novou stránkou při odstávce neověřeno. Podrobnosti jsou v datovaném checkpointu PROJECT_STATUS.
+Zachovej ruční autoritu, logickou hierarchii a subtitle facts. Completeness
+a Release Tracking mají samostatný význam. V7 IMPORT zůstává ručně spouštěný.
 
 CODEX IMPLEMENTUJE. CLAUDE NEZÁVISLE VALIDUJE. UŽIVATEL A CHATGPT ROZHODUJÍ.
 Codex také provádí schválené provozní kroky.
 Každý prompt pro agenta napiš celý do kódového bloku, s označením
 PŘEDAT: CODEX nebo PŘEDAT: CLAUDE. Každá úprava znamená celý nový prompt.
 
-Před zahájením samostatně odsouhlasené V6.5-H ověř aktuálnost historických
-datových nálezů. Chraň produkční SQLite, média, schválenou evidenci a NexusSTAT.
-Produkční reorganizace V6 je uzavřená.
+Další práce V6.5-H začíná ověřením historických datových nálezů podle
+checkpointu Pre-V6 v PROJECT_STATUS. Dříve než navrhneš opravy, zjisti, které
+případy jsou stále aktuální. Chraň produkční SQLite, média, schválenou evidenci
+a NexusSTAT. Produkční reorganizace V6 je uzavřená.
 ```

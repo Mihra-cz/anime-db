@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | A, C, D a F1–F3 dokončeny v produkčním rozsahu, F4 plánováno | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A, C, D a F1–F3 dokončeny, F4 a servisní stránka H nasazeny. E plánováno, B/G a zbývající H otevřené. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -493,8 +493,8 @@ doklady a hranice uvádí
 
 ## V6.5 – Údržba, UX, výkon a práce s katalogem
 
-Výchozí stav při uzavření V6 a pravidla spolupráce shrnuje
-[předávací dokument k uzavření V6](V6_5_HANDOFF.md).
+Aktuální produkční stav, kontext uzavření V6 a pravidla spolupráce shrnuje
+[předávací dokument V6.5](V6_5_HANDOFF.md).
 
 ### V6.5-A – Údržba a aktualizace
 
@@ -563,15 +563,17 @@ Po přirozeném doběhnutí workeru byl deaktivován timer jednorázového
 doplňování. V7 použije uložené výsledky k výběru kandidátů a cílenému
 ověření exact duplicate. [Provozní kontrakt SHA-256](../deploy/nexus/docs/HASH_CATALOG.md)
 
-**F4 – plánováno, P2, neimplementováno.** Automatický životní cyklus SHA-256
-po budoucí dokončené reorganizaci. Jednorázová katalogizace dosud
-nehashovaných cest se spustí jen po doloženém úspěšném dokončení reorganizace,
-při guardu NORMAL a NAS RO. Poběží v dávkách stávajícího workeru s bezpečným
-pokračováním po restartu. Po prokázané úplnosti se timer sám deaktivuje.
-Běžný provoz periodicky nehashuje a ruční spuštění zůstává. Ověření musí být
-syntetické, bez zásahu do současné produkční knihovny. F4 může být součástí
-přípravy V7. V7 bude hashovat při řízeném importu a cílené hashování bude
-dostupné na vyžádání. Do implementace platí ruční postup v provozním kontraktu.
+**F4 – implementována a nasazena 12. 12. 2026.** Automatický životní cyklus
+se váže na konkrétní dokončenou E7 reorganizaci. Před spuštěním ověřuje manifest
+v guardu NORMAL, schválenou generaci, NAS RO, dostupnost aplikace a pokrytí katalogu.
+Chybějící SHA doplňuje v omezených dávkách, umí pokračovat po restartu a po
+ověření úplnosti deaktivuje vlastní timer. Ruční spuštění zůstává dostupné.
+Běžný provoz nemá periodické přehashování knihovny.
+
+Syntetické testy F4 prošly. Produkční ověření doložilo úplné pokrytí katalogu
+a deaktivovaný timer. Automatická aktivace po nové skutečné produkční E7
+reorganizaci zatím nemá end-to-end ověření.
+[Produkční checkpoint F4](PROJECT_STATUS.md#nexus-po-v65-f4-a-servisní-stránce--12-12-2026)
 
 ### V6.5-G – Konsolidace testů
 
@@ -582,10 +584,16 @@ E7/E7H. Rozsah určit při implementaci podle existujících testů.
 
 ### V6.5-H – Ostatní odložené položky
 
-**Otevřeno.** Nejprve ověřit doložené datové nesoulady v Completeness.
-Další práce zahrnuje platnost pracovních rozhodnutí při nevýznamné obnově
-metadat nebo přidání sezóny a servisní stránku, která rozliší údržbu,
-nedostupnost aplikace a neznámou příčinu.
+**Servisní stránka – nasazena 12. 12. 2026.** Nový stav údržby umožňuje
+rozlišit plánovanou údržbu, potvrzenou nedostupnost aplikace a stav s neznámou
+příčinou. Produkčně byl ověřen nový endpoint `maintenance.json`, HTTP 503
+během odstávky a HTTP 200 po obnovení aplikace. Zobrazení plánované údržby
+novou stránkou při skutečné odstávce zatím nebylo produkčně ověřeno.
+[Provozní dokumentace servisní stránky](../deploy/nexus/service-edge/README.md)
+
+**Historické datové nálezy a pracovní rozhodnutí zůstávají otevřené.**
+Nejprve ověřit doložené datové nesoulady v Completeness. Zbývá prověřit
+platnost pracovních rozhodnutí při nevýznamné obnově metadat nebo přidání sezóny.
 P2C, canonical scanner routing, parser pro další tvary a gramatika Other
 zůstávají vedené v [V6.3](#v63--oddělení-logical-owner-identity-od-fyzické-cesty).
 Fyzický purge je nadále samostatně neschválený. Datované nálezy o externích
@@ -597,11 +605,10 @@ workflow a budoucí úplnost knihovny mají oddělený význam.
 
 ### Pořadí navazující práce
 
-Po dokončení C a F1–F3 následuje H ověření historických datových nálezů →
-E CSV export → H pracovní rozhodnutí a servisní stránka → potřebné
-zjednodušení workflow B a konsolidace testů G → příprava V7 (P2C,
-scanner routing a importní kontrakt). F4 se zařadí samostatně nebo do
-přípravy V7. V7.5 řeší nová pokračování a Release Tracking.
+Následuje ověření historických datových nálezů H → plánovaný CSV export E →
+zbývající pracovní rozhodnutí H → přehodnocení workflow B a další konsolidace
+testů G → příprava V7 (P2C, scanner routing a importní kontrakt). V7.5 řeší
+nová pokračování a Release Tracking.
 
 ## V7 – Bezpečný import a deduplikace
 

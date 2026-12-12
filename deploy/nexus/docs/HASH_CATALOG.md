@@ -1,9 +1,11 @@
 # Postupný katalog SHA-256 na Nexusu
 
-F1 dodává kód a jednotky. Nasazení, migrace a první spuštění patří do
-samostatně schválené F2. Na Nexusu byly obě etapy nasazeny a provozně ověřeny.
-Profil `hash-catalog` se zapíná výslovně. Stav produkce po F3 uvádí
-[datovaný přehled](../../../docs/PROJECT_STATUS.md#nexus-po-v65-c2d-a-f3--stav-ověřený-12-12-2026).
+F1 a F2 zavedly kód, jednotky a první schválené nasazení. F3 potvrdila
+úplné pokrytí prvotního katalogu. Od 12. 12. 2026 je na Nexusu nasazená
+také F4 pro automatické doplnění po dokončené E7 reorganizaci. Syntetické
+testy F4 prošly. Automatická aktivace po nové skutečné produkční E7
+reorganizaci zatím nebyla end-to-end ověřena.
+[Produkční checkpoint](../../../docs/PROJECT_STATUS.md#nexus-po-v65-f4-a-servisní-stránce--12-12-2026)
 
 ## Příprava schválené release
 
@@ -14,10 +16,11 @@ stávajícím postupem Approved V2. Do stejného rootem spravovaného
 `hash_catalog_service.py`. Jednotky nainstalujte bez jejich spuštění a bez
 povolení timeru. Worker používá existující DB a vlastní zámek v `/state`.
 
-## Aditivní migrace
+## Aditivní migrace F2
 
-Při zastaveném webu a workeru a po konzistentní záloze použijte z nové
-schválené generace:
+Produkční SQLite v9 na Nexusu už tabulku SHA katalogu obsahuje. Tento postup
+slouží k zavedení katalogu při schválené migraci. Při zastaveném webu
+a workeru a po konzistentní záloze použijte z nové schválené generace:
 
 ```sh
 sudo /usr/bin/python3 /usr/local/libexec/anime-db/hash_catalog_service.py --migrate-schema
@@ -27,19 +30,47 @@ Příkaz kontroluje zámek stávající instance a přidá tabulku a index ve st
 SQLite DB. `user_version` zůstává 9. Spusťte web až po úspěšné migraci
 a ověřte `/health`. Startup kontroluje přesnou množinu tabulek.
 
-Po samostatném schválení spusťte `animedb-hash-catalog.service` jednou a
-zkontrolujte souhrn v journald, odezvu webu a propustnost NAS. Stabilitu
-metadat CIFS ověřte opětovným otevřením malého vzorku bez čtení obsahu.
-Až poté povolte a spusťte `animedb-hash-catalog.timer`. Výchozí dávka má
+## Rozsah a limity dávek
+
+Worker doplňuje pouze chybějící SHA-256 pro jedinečné způsobilé cesty v unii
+videí, externích titulků a nepřiřazených externích titulků. Používá bezpečné
+relativní cesty a vynechává kořenový namespace `IMPORT`. Výchozí dávka má
 měkký rozpočet 30 minut, strop 8 MiB/s, 64 kandidátů v každé ze dvou skupin
 (titulky a videa) a osm úspěšně hashovaných videí. Limity CLI lze přepsat
 schváleným příkazem služby v Compose.
 
-## Dokončení jednorázového katalogu
+## Automatický provoz F4
 
-Timer doplňuje pouze chybějící SHA-256 pro jedinečné způsobilé cesty v unii
-videí, externích titulků a nepřiřazených externích titulků. Používá bezpečné
-relativní cesty a vynechává kořenový namespace `IMPORT`. Po úplném pokrytí
+1. Koordinátor uloží záměr pro přesný, ručně schválený E7 běh. Záměr je svázán
+   s identitou požadavku, schválení, manifestu a Approved V2. Aktivace vyžaduje
+   doložené dokončení stejného běhu a privátní potvrzení koordinátoru NORMAL.
+2. Po obnovení aplikace hostitel ověří shodu schválené generace s běžící
+   aplikací a jejími bindy, dostupnost aplikace a CIFS RO. Read-only kontrola
+   v aplikaci vyžaduje guard NORMAL odpovídající manifestu, schema v9,
+   integritu SQLite a pokrytí katalogu.
+3. Je-li katalog úplný, záměr se uzavře bez spuštění dávky. Pokud některé
+   způsobilé cesty nemají SHA a timer je volný, hostitel ho zapne pro omezené
+   dávky vázané na týž manifest. Po čistém dokončení dávky s úplným pokrytím
+   hostitelská služba `animedb-hash-catalog-finalize.service` podmínky znovu
+   ověří. Vypne pouze timer spravovaný
+   daným životním cyklem a potvrdí stav `disabled/inactive`.
+4. Po restartu lze bezpečně zopakovat potvrzený rozpracovaný přechod. Dávky
+   využívají zachované kurzory a uložené výsledky. Historický report nebo
+   veřejný progress samy nezakládají nový běh. Při STOP nebo nepotvrzených
+   podmínkách automatika přechod neprovede.
+
+## Ruční spuštění a dokončení
+
+Ruční doplnění zůstává dostupné při běžícím webu, guardu NORMAL, NAS RO
+a platné Approved V2. Po samostatném schválení lze jednou spustit
+`animedb-hash-catalog.service`. Zkontrolujte souhrn v journald, odezvu webu
+a propustnost NAS. Stabilitu metadat CIFS lze ověřit opětovným otevřením
+malého vzorku bez čtení obsahu. Pro další omezené dávky na dosud nehashovaných
+cestách lze poté dočasně povolit a spustit timer příkazem
+`sudo systemctl enable --now animedb-hash-catalog.timer`. Použijte ho jen
+mimo probíhající automatický cyklus F4.
+
+U ručně spuštěného timeru odpovídá za vypnutí správce. Po úplném pokrytí
 a ověření integrity SQLite a žurnálu nechte případnou běžící dávku přirozeně
 skončit. Znovu ověřte pokrytí a vypněte pouze timer.
 
@@ -51,22 +82,16 @@ systemctl is-active animedb-hash-catalog.timer
 
 Očekávané hodnoty jsou `disabled` a `inactive`. Service jednotku, schválený
 Compose profil, image, `file_hashes`, cursor, lock a žurnál zachovejte.
-Na Nexusu byl tento postup proveden 12. 12. 2026 po 100% pokrytí. Stav
-`disabled/inactive` dokládá řízené ukončení jednorázové operace.
+Na Nexusu byl ruční postup proveden při uzavření F3 dne 12. 12. 2026 po
+potvrzení úplného pokrytí.
 
-Uložené hashe i jejich metadata zůstávají evidencí katalogizace dané cesty.
-Změna souboru na stejné cestě uložený výsledek automaticky nezmění.
+## Význam uloženého SHA-256
+
+Uložené hashe a jejich metadata dokládají dřívější katalogizaci dané cesty.
+Při výměně souboru na stejné cestě zůstává uložená hodnota beze změny.
 V7 využije hash a velikost k výběru kandidátů a cíleně ověří aktuální obsah
 pro rozhodnutí o exact duplicate. Celoknihovní přehashování při startu,
 nový periodický full scan a plošná invalidace hashů jsou vyloučeny.
-
-Pokud vzniknou dosud nehashované způsobilé cesty, lze po kontrolovaném
-provozním ověření a schválení dočasně použít
-`sudo systemctl enable --now animedb-hash-catalog.timer`. Po doplnění pokrytí
-platí stejný postup vypnutí.
-
-Automatické spuštění po budoucí reorganizaci a samočinné vypnutí timeru jsou
-plánované jako V6.5-F4 a zatím neexistují. Do té doby platí ruční postup výše.
 
 ## Návrat ke starému image
 

@@ -6,7 +6,17 @@ nejmenší trvale dostupnou HTTP vrstvu: jeden Nginx worker, statické HTML/JS a
 veřejný JSON. Úzké rozhodnutí o živém E7H cleanupu předává hostitelskému
 koordinátoru přes Unix socket; nemá obecné ovládání hostitele.
 
-## Stav k 2026-11-09
+## Produkční stav k 12. 12. 2026
+
+Nexus používá Nginx 1.30.8 a servisní stránku z commitu
+`da4b2822a15395f5b536beaa6c9e1b96175115c7`. Během odstávky s platným
+markerem vracel ještě původní edge HTTP 503. Po řízeném přestavění edge vrátil
+nový `/_service/maintenance.json` s markerem HTTP 200 a po jeho odstranění
+HTTP 404. Po obnovení aplikace bylo ověřeno HTTP 200. Zobrazení plánované
+údržby novou stránkou při skutečné odstávce zatím nebylo produkčně ověřeno.
+[Produkční checkpoint](../../../docs/PROJECT_STATUS.md#nexus-po-v65-f4-a-servisní-stránce--12-12-2026)
+
+## Historický stav k 9. 11. 2026
 
 | Oblast | Stav |
 | --- | --- |
@@ -135,9 +145,10 @@ Samostatně schválený postup, nikoli povolení k E7:
    healthcheck dovolí návrat na canonical výsledek. Při execution STOP zůstává
    nutný ruční zásah podle původní evidence; edge nikdy neobchází runtime guard.
 
-Nový socketový bind a koordinátor v tomto dokumentu popisují současný zdrojový
-kontrakt. Jejich nasazení na Nexusu a reálná produkční execution vyžadují
-samostatné provozní ověření; historická tabulka výše je nedokládá.
+Skutečný produkční běh E7/E7H a následný návrat aplikace do provozu popisuje
+[uzavření V6 z 22. 11. 2026](../../../docs/V6_PRODUCTION_CLOSURE_2026-11-22.md).
+Každý další produkční běh vyžaduje vlastní schválení a ověření provozních
+podmínek podle [runbooku koordinátoru](../docs/V6_COORDINATOR.md).
 
 ## Pravdivost a náklady souhrnu
 
@@ -153,8 +164,11 @@ Chybějící, neplatný nebo starý záznam nemůže potvrdit živou reorganizac
 V detailu konkrétního požadavku se ukáže poslední známý průběh nebo historické
 NORMAL/STOP. Běžná servisní stránka ověřuje dostupnost přes HTTP 200 na
 `/_service/app-health` a při kontrole nenásleduje přesměrování.
-Při potvrzené nedostupnosti a bez aktuálního důvodu zobrazí neutrální hlášení.
-Platnost průběhu a údržby se vyhodnocuje podle HTTP Date edge.
+Při nedostupné nebo neověřené aplikaci má přednost čerstvý doklad o probíhající
+reorganizaci. Platný maintenance marker z `/_service/maintenance.json` potom
+určuje stav plánované údržby. Bez těchto dokladů ukazují HTTP 502, 503 a 504
+potvrzenou nedostupnost. Pokud kontrola dostupnost nedokáže určit, stránka
+zobrazí neověřený stav. Platnost průběhu a údržby se vyhodnocuje podle HTTP Date edge.
 
 ### Plánovaná odstávka
 
