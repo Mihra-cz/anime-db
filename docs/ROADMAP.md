@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | A a D dokončeny a nasazeny, F v provozu a doplňuje pokrytí | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A, C, D a F1–F3 dokončeny v produkčním rozsahu, F4 plánováno | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -520,11 +520,14 @@ ověření snapshotu a bezpečný STOP.
 
 ### V6.5-C – Výkon a vícejádrový provoz
 
-**Plánováno, vysoká priorita.** D5 dne 6. 12. 2026 naměřila načtení hlavní
-stránky za 18,75 s a opakované za 15,31 s. C1 nejdřív rozloží odezvu na práci
-aplikace, SQLite a čekání na I/O při studené a teplé cache. C2 optimalizuje
-doložený zdroj zátěže a zopakuje stejné měření. Případné využití více jader
-posoudit podle měření a dostupné rezervy pro NexusSTAT a hash worker.
+**C1 dokončena.** Diagnostika navázala na měření D5 z 6. 12. 2026
+(18,75 s při prvním načtení hlavní stránky a 15,31 s při opakovaném načtení).
+**C2A a C2B** optimalizovaly výpočet naming badges a detekci epizod na hlavní
+stránce. Obě změny jsou implementované a nasazené od 6. 12. 2026.
+**C2D** prošlo produkčním ověřením téhož dne (PASS). Edge TTFB klesl
+z 6,005 na 3,727 s při teplé cache a ze 7,865 na 5,161 s po pauze.
+**C2C je odloženo**, oba cíle byly splněny.
+[Datované měření C2D](PROJECT_STATUS.md#nexus-po-v65-c2d-a-f3--stav-ověřený-12-12-2026)
 
 ### V6.5-D – Completeness UI
 
@@ -552,11 +555,23 @@ LibreOffice, bez interních NAS cest a technických DB identifikátorů.
 
 ### V6.5-F – Postupný SHA-256 katalog
 
-**F1/F2 jsou implementovány, commitnuty a nasazeny.** Timer po dávkách
-a s omezenou zátěží doplňuje SHA-256 evidovaných videí a externích titulků.
-**Doplňování pokrytí probíhá.** F končí až po dokončení celé způsobilé evidence. Worker vybírá pouze cesty bez uloženého
-výsledku. V7 při importu cíleně ověří kandidáty nalezené podle hashe a velikosti.
-Hash katalog je samostatný úkol vedle kontrol identity a hashů E7.
+**F1–F3 = COMPLETED — 12. 12. 2026.** Prvotní katalog je dokončený.
+F1/F2 jsou nasazeny a provozně ověřeny.
+F3 v produkční SQLite potvrdila uložené SHA-256 pro všechny způsobilé cesty
+videí a externích titulků, integritu SQLite a bezchybný konec workeru.
+Po přirozeném doběhnutí workeru byl deaktivován timer jednorázového
+doplňování. V7 použije uložené výsledky k výběru kandidátů a cílenému
+ověření exact duplicate. [Provozní kontrakt SHA-256](../deploy/nexus/docs/HASH_CATALOG.md)
+
+**F4 – plánováno, P2, neimplementováno.** Automatický životní cyklus SHA-256
+po budoucí dokončené reorganizaci. Jednorázová katalogizace dosud
+nehashovaných cest se spustí jen po doloženém úspěšném dokončení reorganizace,
+při guardu NORMAL a NAS RO. Poběží v dávkách stávajícího workeru s bezpečným
+pokračováním po restartu. Po prokázané úplnosti se timer sám deaktivuje.
+Běžný provoz periodicky nehashuje a ruční spuštění zůstává. Ověření musí být
+syntetické, bez zásahu do současné produkční knihovny. F4 může být součástí
+přípravy V7. V7 bude hashovat při řízeném importu a cílené hashování bude
+dostupné na vyžádání. Do implementace platí ruční postup v provozním kontraktu.
 
 ### V6.5-G – Konsolidace testů
 
@@ -582,10 +597,11 @@ workflow a budoucí úplnost knihovny mají oddělený význam.
 
 ### Pořadí navazující práce
 
-C1 diagnostika → C2 cílená optimalizace → H ověření datových případů →
-E CSV export → H pracovní rozhodnutí a servisní stránka → B/G podle přínosu →
-příprava V7 (P2C, scanner a importní kontrakt). F doplňuje hashe nezávisle
-na těchto etapách. V7.5 řeší nová pokračování a Release Tracking.
+Po dokončení C a F1–F3 následuje H ověření historických datových nálezů →
+E CSV export → H pracovní rozhodnutí a servisní stránka → potřebné
+zjednodušení workflow B a konsolidace testů G → příprava V7 (P2C,
+scanner routing a importní kontrakt). F4 se zařadí samostatně nebo do
+přípravy V7. V7.5 řeší nová pokračování a Release Tracking.
 
 ## V7 – Bezpečný import a deduplikace
 
@@ -654,8 +670,9 @@ Technický návrh a konkrétní datový model teprve vzniknou.
   encody a legitimní varianty lze ponechat; kořen Duplicates zůstává chráněný
   i po vyprázdnění. Ve V6 se fyzické mazání duplicit neimplementuje.
 
-Současný Video model nemá persistentní file hash a scanner hashing neprovádí;
-existující duplicate relation proto není sama důkazem bitové shody pro import.
+Výsledky V6.5 jsou uložené podle cesty v `file_hashes`. V7 použije hash
+a velikost k výběru kandidátů a cíleně ověří jejich aktuální obsah. Samotná
+duplicate relation nedokládá bitovou shodu.
 
 ## V7.5 – Release Tracking a pokročilé sledování pokračování
 
@@ -709,7 +726,8 @@ a aktuální rozhodnutí při docs review určuje V6 jako řízenou reorganizaci
 Rozhodnutí z 2026-09-27 zařadilo audit úplnosti na závěr V6. Nové schválené
 rozdělení toto členění zpřesňuje: V6 dokončuje jednorázovou reorganizaci existující
 knihovny a technické ověření. V6.5 převzala Completeness UI a perzistentní SHA-256 katalog,
-které jsou nasazené. Doplňování hashů pokračuje. V6.5 zahrnuje také optimalizace,
+které jsou nasazené. Jednorázové doplnění katalogu skončilo 12. 12. 2026.
+V6.5 zahrnuje také optimalizace,
 konsolidaci testů a další odložené úkoly. V7 přidává ručně spuštěný IMPORT scan,
 rozpracované dávky, Review a explicitní dokončení s opětovným použitím scanneru,
 parseru, editorů a bezpečných částí V6; V7.5 pokročilý Release Tracking.

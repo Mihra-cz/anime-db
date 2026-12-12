@@ -4,24 +4,38 @@ Tento dokument předává aktuální práci ve V6.5 a zachovává kontext uzavř
 [ROADMAP](ROADMAP.md), [PROJECT_STATUS](PROJECT_STATUS.md) a živý stav
 [GitHub main](https://github.com/Mihra-cz/anime-db/tree/main).
 
-## Aktuální předání — 6. 12. 2026
+## Aktuální předání — 12. 12. 2026
 
-D4 běží na Nexusu po nasazení D5. Aktivní release je
-`1b0ec7c2d6c0ab3cf8eb4e2ca955d3b1fda7fae7`, image `anime-db:v6-1b0ec7c`
-a Approved V2 `generation-2518c517a0be774da5900fa1`. A1–A3 i D1–D5 jsou
-dokončené. Completeness ukazuje doložené mezery jako první a F1/F2
-průběžně doplňují SHA-256. [Provozní stav a datovaná měření](PROJECT_STATUS.md#nexus-po-v65-d5--stav-ověřený-6-12-2026)
+Nexus běží na `643034e40958e50c6efb3784bb25d68ec07a6a1e` s image
+`anime-db:v6-643034e` a Approved V2 `generation-28a1c2818e03215c66238b69`.
+A1–A3 i D1–D5 jsou dokončené. C1 uzavřela diagnostiku a po nasazení C2A a C2B
+prošlo C2D dne 6. 12. 2026. Oba výkonnostní cíle jsou splněné a C2C je odloženo.
 
-Další etapa je **C1**, diagnostika pomalého prvního načtení hlavní stránky.
-Na ni naváže C2 s cílenou optimalizací podle měření. Následují ověření datových
-případů H, CSV export E, zbývající H, potřebná zjednodušení B/G a příprava V7.
+F1/F2 jsou provozně ověřeny. F3 uzavřela prvotní katalog V6.5-F po potvrzení
+100% pokrytí v produkční SQLite. Jednorázový hash timer je deaktivovaný a worker je dál
+k dispozici pro řízené doplnění dosud nehashovaných cest. Automatický životní
+cyklus po budoucí reorganizaci je nově plánovaná F4 a zatím neexistuje.
+[Provozní stav a datovaná měření](PROJECT_STATUS.md#nexus-po-v65-c2d-a-f3--stav-ověřený-12-12-2026)
+
+Další etapa je **V6.5-H**, ověření historických datových nálezů. Následují
+E, zbývající H, potřebné zjednodušení a konsolidace B/G a příprava V7.
 [Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
+
+## Předání po D5 — historický stav k 6. 12. 2026
+
+D4 běžela na Nexusu po nasazení D5. Aktivní release byl
+`1b0ec7c2d6c0ab3cf8eb4e2ca955d3b1fda7fae7`, image `anime-db:v6-1b0ec7c`
+a Approved V2 `generation-2518c517a0be774da5900fa1`. A1–A3 i D1–D5 byly
+dokončené. Completeness řadila doložené mezery jako první a F1/F2 tehdy
+doplňovaly SHA-256. Předání plánovalo C1 diagnostiku a C2 optimalizaci, poté
+ověření datových případů H, CSV export E, zbývající H, B/G a přípravu V7.
+[Provozní stav D5](PROJECT_STATUS.md#nexus-po-v65-d5--stav-ověřený-6-12-2026)
 
 ## 1. Finální stav V6
 
 **V6 PRODUCTION CLOSED — 22. 11. 2026.**
 Tato sekce je datovaný stav k uzavření V6; současný release uvádí
-[aktuální předání](#aktuální-předání--6-12-2026).
+[aktuální předání](#aktuální-předání--12-12-2026).
 [Produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md) obsahuje naměřené
 výsledky a odkazy na finální evidenci. Reorganizace začala s produkčním
 `3077abc6cd3069a7f790cd59d2614da377789c61` a skončila s guardem NORMAL
@@ -213,10 +227,10 @@ Před návrhem ověř aktuální SHA živého GitHub main
 (https://github.com/Mihra-cz/anime-db/commits/main/) a přečti ROADMAP,
 její skutečný backlog V6.5, PROJECT_STATUS a datovaný closure report.
 
-Výchozí stav předání k 6. 12. 2026 je D5, commit
-1b0ec7c2d6c0ab3cf8eb4e2ca955d3b1fda7fae7. D4 a A1–A3 jsou v produkci.
-F1/F2 doplňují SHA-256 na pozadí. Další vývoj je V6.5-C1, diagnostika
-prvního načtení hlavní stránky. C2 bude vycházet z měření.
+Výchozí stav předání k 12. 12. 2026 je C2D a F3. Produkční commit je
+643034e40958e50c6efb3784bb25d68ec07a6a1e. C1 je dokončena, C2A a C2B
+jsou nasazené a C2D prošlo. C2C je odloženo. V6.5-F1–F3 jsou dokončeny a timer
+jednorázového SHA-256 katalogu je deaktivovaný. F4 je pouze plánovaná.
 Zachovej ruční autoritu, logickou hierarchii, subtitle facts a samostatný V7.
 
 CODEX IMPLEMENTUJE. CLAUDE NEZÁVISLE VALIDUJE. UŽIVATEL A CHATGPT ROZHODUJÍ.
@@ -224,6 +238,7 @@ Codex také provádí schválené provozní kroky.
 Každý prompt pro agenta napiš celý do kódového bloku, s označením
 PŘEDAT: CODEX nebo PŘEDAT: CLAUDE. Každá úprava znamená celý nový prompt.
 
-Začni odsouhlaseným řezem C1 a zaznamenej reprodukovatelné měření. Neopakuj V6 reorganizaci a chraň
-produkční SQLite, média, schválené evidence a samostatný NexusSTAT.
+Před zahájením samostatně odsouhlasené V6.5-H ověř aktuálnost historických
+datových nálezů. Chraň produkční SQLite, média, schválenou evidenci a NexusSTAT.
+Produkční reorganizace V6 je uzavřená.
 ```

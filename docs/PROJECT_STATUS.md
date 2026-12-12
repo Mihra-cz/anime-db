@@ -59,6 +59,21 @@ vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
 `e8b0a9b` s webovým hotfixem dokládá
 [produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
+### Nexus po V6.5-C2D a F3 — stav ověřený 12. 12. 2026
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Aktivní `src` na `643034e40958e50c6efb3784bb25d68ec07a6a1e`. App a schválený hash worker používají `anime-db:v6-643034e` s image ID `sha256:4c361538a33852e1278056882e1793c2a539c97092cebdc7afc183bd518dc7fa`. Approved V2 `generation-28a1c2818e03215c66238b69`. |
+| Provoz | Nginx 1.30.8. `/`, `/health` a `/_service/app-health` vrátily HTTP 200. Guard NORMAL, NAS CIFS a bind do app pouze pro čtení, RW mount nepřipojený a koordinátor neaktivní. Restic snapshot `00c473ac` byl uložen v 03:35 CET. |
+| SQLite | `user_version=9`, `journal_mode=delete`, `integrity_check=ok` a žádná porušení cizích klíčů. Otisk, velikost, časy a inode DB se během uzavření F3 shodovaly. |
+| SHA-256 | 3 095 / 3 095 způsobilých video cest a 2 642 / 2 642 cest externích titulků. Celkem 5 737 platných unikátních hashů, bez chybějících cest a osiřelých záznamů. Všech 3 146 řádků ze zálohy před C2D je zachováno včetně metadat. |
+| Systemd | `animedb-hash-catalog.timer` je od 17:15 CET `disabled/inactive`. Service je `static/inactive` s posledním úspěšným výsledkem. Jde o plánované ukončení jednorázového doplňování. [Provoz SHA katalogu](../deploy/nexus/docs/HASH_CATALOG.md) |
+
+**C2D dne 6. 12. 2026 — PASS.** Nasazené C2A a C2B snížily TTFB
+hlavní stránky přes Nginx při teplé cache z 6,005 na 3,727 s (−37,9 %)
+a po pauze ze 7,865 na 5,161 s (−34,4 %). Oba cíle byly splněny.
+Stavové kontroly F3 výše jsou z 12. 12. 2026.
+
 ### Nexus po V6.5-D5 — stav ověřený 6. 12. 2026
 
 | Oblast | Ověřený stav |
@@ -73,9 +88,10 @@ První sekce obsahuje doložené mezery a druhá kompletní části i části k 
 Hlavní stránka ukazuje stejný celoknihovní souhrn. Ruční pracovní stavy jsou
 samostatná evidence. [Doménová pravidla](ROADMAP.md#schválený-směr--completeness-v65--release-tracking-v75)
 
-App a hash worker používají stejný image. Aktivní timer vybírá jedinečné
-způsobilé cesty bez uloženého výsledku, s vyloučením `IMPORT`. Worker nemá
-síť ani veřejné porty. Existující hashe se periodicky nepřepočítávají.
+Při D5 používaly app a hash worker stejný image. Timer v té době
+doplňoval SHA-256 pro jedinečné způsobilé cesty bez výsledku, s vyloučením
+`IMPORT`. Worker běžel bez sítě a veřejných portů. Uložené výsledky
+další dávky vynechávaly.
 [Provozní kontrakt SHA-256](../deploy/nexus/docs/HASH_CATALOG.md)
 
 **Měření D5 dne 6. 12. 2026.** Po první plánované dávce bylo evidováno

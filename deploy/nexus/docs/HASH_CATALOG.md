@@ -1,7 +1,9 @@
 # Postupný katalog SHA-256 na Nexusu
 
-F1 dodává kód a jednotky. Nasazení, migrace a spuštění patří do samostatně
-schválené F2. Běžný Compose start profil `hash-catalog` nezapíná.
+F1 dodává kód a jednotky. Nasazení, migrace a první spuštění patří do
+samostatně schválené F2. Na Nexusu byly obě etapy nasazeny a provozně ověřeny.
+Profil `hash-catalog` se zapíná výslovně. Stav produkce po F3 uvádí
+[datovaný přehled](../../../docs/PROJECT_STATUS.md#nexus-po-v65-c2d-a-f3--stav-ověřený-12-12-2026).
 
 ## Příprava schválené release
 
@@ -33,11 +35,38 @@ měkký rozpočet 30 minut, strop 8 MiB/s, 64 kandidátů v každé ze dvou skup
 (titulky a videa) a osm úspěšně hashovaných videí. Limity CLI lze přepsat
 schváleným příkazem služby v Compose.
 
-Timer postupně doplňuje hashe evidovaných cest, kterým výsledek chybí.
-Jakmile cesta má uložený SHA-256, další dávky ji vyřadí už v SQLite. Při
-změně souboru na téže cestě zůstane uložený původní hash i jeho metadata.
-Budoucí V7 při importu cíleně ověří jen kandidáty nalezené podle hashe a
-velikosti.
+## Dokončení jednorázového katalogu
+
+Timer doplňuje pouze chybějící SHA-256 pro jedinečné způsobilé cesty v unii
+videí, externích titulků a nepřiřazených externích titulků. Používá bezpečné
+relativní cesty a vynechává kořenový namespace `IMPORT`. Po úplném pokrytí
+a ověření integrity SQLite a žurnálu nechte případnou běžící dávku přirozeně
+skončit. Znovu ověřte pokrytí a vypněte pouze timer.
+
+```sh
+sudo systemctl disable --now animedb-hash-catalog.timer
+systemctl is-enabled animedb-hash-catalog.timer
+systemctl is-active animedb-hash-catalog.timer
+```
+
+Očekávané hodnoty jsou `disabled` a `inactive`. Service jednotku, schválený
+Compose profil, image, `file_hashes`, cursor, lock a žurnál zachovejte.
+Na Nexusu byl tento postup proveden 12. 12. 2026 po 100% pokrytí. Stav
+`disabled/inactive` dokládá řízené ukončení jednorázové operace.
+
+Uložené hashe i jejich metadata zůstávají evidencí katalogizace dané cesty.
+Změna souboru na stejné cestě uložený výsledek automaticky nezmění.
+V7 využije hash a velikost k výběru kandidátů a cíleně ověří aktuální obsah
+pro rozhodnutí o exact duplicate. Celoknihovní přehashování při startu,
+nový periodický full scan a plošná invalidace hashů jsou vyloučeny.
+
+Pokud vzniknou dosud nehashované způsobilé cesty, lze po kontrolovaném
+provozním ověření a schválení dočasně použít
+`sudo systemctl enable --now animedb-hash-catalog.timer`. Po doplnění pokrytí
+platí stejný postup vypnutí.
+
+Automatické spuštění po budoucí reorganizaci a samočinné vypnutí timeru jsou
+plánované jako V6.5-F4 a zatím neexistují. Do té doby platí ruční postup výše.
 
 ## Návrat ke starému image
 

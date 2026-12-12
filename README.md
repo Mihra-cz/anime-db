@@ -5,7 +5,7 @@ AnimeDB je katalog anime knihovny s běžným read-only přístupem k NAS. Rekur
 ## Dokumentace
 
 - [Produkční uzavření V6](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md) — výsledek reorganizace, návrat do RO provozu a ověření hotfixu.
-- [Předání V6.5](docs/V6_5_HANDOFF.md) — plánovaná etapa, provozní kontext a úvodní zpráva pro nový chat.
+- [Předání V6.5](docs/V6_5_HANDOFF.md) — aktuální stav etapy, provozní kontext a úvodní zpráva pro nový chat.
 - [PROJECT_STATUS](docs/PROJECT_STATUS.md) — aktuální stav, hlavní cíl, technologie a současné fungování AnimeDB.
 - [ROADMAP](docs/ROADMAP.md) — vývojový plán V1–V10, aktuální progress a podmínky uzavření/zahájení verzí.
 - [HISTORY](docs/HISTORY.md) — technická historie významných milníků.
@@ -77,6 +77,9 @@ Běžící instalace se aktualizuje výhradně podle
 [RELEASE_UPDATE](deploy/nexus/docs/RELEASE_UPDATE.md). [Nexus First Run](deploy/nexus/docs/FIRST_RUN.md)
 je historický návod první instalace a na běžící instalaci se nesmí použít.
 Nasazení aplikace není souhlas s fyzickou reorganizací NAS.
+
+Jednorázový SHA-256 katalog na Nexusu byl dokončen 12. 12. 2026 a jeho timer
+je deaktivovaný. [Provozní postup SHA katalogu](deploy/nexus/docs/HASH_CATALOG.md)
 
 ## Testy
 
@@ -213,7 +216,7 @@ directories, snapshot nebo backup a nespouštějí scanner. Samostatný
 [administrativní E7 vstup](docs/V6_PRODUCTION_REORGANIZATION.md) navíc vyžaduje
 samostatné schválení každého běhu a provozní výluku. Schválený běh 22. 11. 2026
 je doložený v [produkčním uzavření V6](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md).
-Completeness UI (V6.5) zůstává plánované.
+Přehled Completeness (V6.5) je nasazený na Nexusu.
 
 ## Chování skenu
 
