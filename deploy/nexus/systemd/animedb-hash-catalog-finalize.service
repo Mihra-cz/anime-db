@@ -1,0 +1,11 @@
+[Unit]
+Description=Finalize the AnimeDB SHA-256 catalog
+Requisite=anime-db.service
+After=anime-db.service animedb-hash-catalog.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/libexec/anime-db/hash_catalog_service.py --finalize
+TimeoutStartSec=120
+StandardOutput=journal
+StandardError=journal

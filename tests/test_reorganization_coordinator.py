@@ -299,6 +299,68 @@ def test_explicit_start_alone_executes_and_verified_normal_restarts_app(setup):
     assert f'type=bind,src={c.outbox},dst=/approval-outbox,readonly' in worker
 
 
+@pytest.mark.parametrize("outcome, events_expected", [
+    ("normal", ["expect", "record", "health", "resume"]),
+    ("not_complete", ["expect", "health"]),
+    ("health_failed", ["expect", "record"]),
+    ("timer_failed", ["expect", "record", "health", "resume"]),
+    ("stop", ["expect"]),
+    ("ready", ["health"]),
+])
+def test_hash_intent_is_bound_to_the_new_e7_and_resume_to_app_health(setup, outcome, events_expected):
+    m, c, host, _, source, approved, manifest = setup
+    events = []
+    original = host.run
+
+    def run(argv, **kwargs):
+        response = original(argv, **kwargs)
+        if 'app.tools.reorganization_worker' in argv and argv[-3] == 'execute':
+            result_path = c.inbox / (source + '.result.json')
+            result = json.loads(result_path.read_bytes())
+            if outcome == "stop":
+                result["state"] = "STOP"
+            elif outcome != "not_complete":
+                result.update(started=True, error=None, total=3, completed=3, remaining=0,
+                              removed_directories=[])
+            save(result_path, result)
+        return response
+
+    def expect(*identity):
+        assert identity == (source, approved, manifest)
+        assert not (c.inbox / (source + '.result.json')).exists()
+        events.append("expect")
+
+    def record(*identity):
+        assert identity == (source, approved, manifest)
+        events.append("record")
+
+    def healthy(url):
+        events.append("health")
+        return True
+
+    def resume():
+        assert status(c, source, 'start')['state'] == 'NORMAL'
+        assert (c.private_dir / (source + '.start-done.json')).exists()
+        events.append("resume")
+        if outcome == "timer_failed":
+            raise ValueError("simulated failure")
+
+    host.run = run
+    host.healthy = healthy
+    host.hash_lifecycle = SimpleNamespace(expect_normal=expect, record_normal=record, resume=resume)
+    if outcome == "health_failed":
+        host.health_timeout = 0
+    kind = 'prepare' if outcome == "ready" else 'start'
+    request(c, kind, source, approved, manifest)
+    host.tick()
+    assert events == events_expected
+    assert status(c, source, kind)['state'] == (
+        'STOP' if outcome == "stop" else 'READY' if outcome == "ready" else 'NORMAL'
+    )
+    host.tick()
+    assert events == events_expected
+
+
 def test_worker_stop_keeps_app_stopped_and_spent_claim_is_not_retried(setup):
     _, c, host, calls, source, approved, manifest = setup
     request(c, 'start', source, approved, manifest)

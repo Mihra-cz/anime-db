@@ -45,16 +45,13 @@ let ws, stderr = '';
     await evaluate('document.querySelector("form").requestSubmit();true');
     await wait('document.readyState === "complete" && location.pathname === '+JSON.stringify(path));
     if(config.mode==='post-outage') {
-      await wait('!!document.getElementById("message")');
-      execFileSync('docker',['--context','default','start',config.backend],{stdio:'ignore'});
-      // Health alone does not prove a safe restart or a completed workflow.
-      await new Promise(resolve=>setTimeout(resolve,1200));
-      if(await evaluate('document.body.innerText === "AnimeDB synthetic"'))throw Error('Health-only recovery bypassed host readiness');
+      await wait('document.getElementById("message")?.textContent === "Aplikace AnimeDB je momentálně nedostupná."');
       const phases=['manifest','folders','rename','sqlite','cleanup','verification'];
-      const ready={version:1,run_id:'a'.repeat(32),active:false,updated_at:Date.now()/1000,
+      const historical={version:1,run_id:'a'.repeat(32),active:false,updated_at:Date.now()/1000-86400,
         completed:0,rename_completed:0,total:0,outcome:'NORMAL',app_ready:true,source_sha256:'b'.repeat(64),
         result_url:'/reorganization/approval/'+'b'.repeat(64),phases:phases.map(id=>({id,state:'PASS'}))};
-      fs.writeFileSync(config.public+'/progress.json',JSON.stringify(ready));
+      fs.writeFileSync(config.public+'/progress.json',JSON.stringify(historical));
+      execFileSync('docker',['--context','default','start',config.backend],{stdio:'ignore'});
       await wait('document.body.innerText === "AnimeDB synthetic"');
     }
     // Observe several original polling/reload cycles, not just the first POST.
@@ -73,8 +70,9 @@ let ws, stderr = '';
     }
     if(config.mode==='post-outage' && visits.join(',')!=='POST')throw Error('Old form URL unexpectedly revisited: '+JSON.stringify(info));
     if(config.mode==='post-outage') {
-      const returns=requests.filter(r=>r.url===config.url+'/reorganization/approval/'+'b'.repeat(64));
-      if(returns.length!==1 || returns[0].method!=='GET' || returns[0].postData)throw Error('Canonical recovery must be one new GET');
+      const catalog=requests.filter(r=>r.url===config.url+'/');
+      const historical=requests.filter(r=>r.url.startsWith(config.url+'/reorganization/approval/'));
+      if(catalog.length!==2 || catalog.some(r=>r.method!=='GET' || r.postData) || historical.length)throw Error('Generic recovery must be one new catalog GET');
     }
     return;
   }
@@ -292,13 +290,32 @@ let ws, stderr = '';
     return;
   }
   await call('Page.navigate',{url:config.url+'/reorganization'},s);
-  await wait('document.getElementById("message")?.textContent.includes("Nemáme potvrzení")');
+  const isMessage = value => 'document.getElementById("message")?.textContent === '+JSON.stringify(value);
+  const unavailable = isMessage('Aplikace AnimeDB je momentálně nedostupná.');
+  await wait(unavailable);
+  const publish = (name, value) => {
+    const temporary = config.public+'/temporary.json';
+    fs.writeFileSync(temporary,value);fs.renameSync(temporary,config.public+'/'+name);
+  };
+  const hostNow = Math.floor(Date.now()/1000);
+  publish('maintenance.json',JSON.stringify({version:1,kind:'planned_maintenance',started_at:hostNow,expires_at:hostNow+60}));
+  await wait(isMessage('Probíhá plánovaná údržba AnimeDB.'));
+  fs.unlinkSync(config.public+'/maintenance.json');
+  await wait(unavailable);
+  const source = 'b'.repeat(64);
   const phases=['manifest','folders','rename','sqlite','cleanup','verification'];
-  let data={version:1,run_id:'a'.repeat(32),active:true,current_phase:'rename',completed:128,rename_completed:129,total:3095,
+  const data={version:1,run_id:'a'.repeat(32),active:true,stage:'execution',source_sha256:source,
+    result_url:'/reorganization/approval/'+source,current_phase:'rename',completed:128,rename_completed:129,total:3095,
     waiting_for_operator:false,outcome:'UNVERIFIED',last_confirmed:{phase:'sqlite',completed:128},
     phases:phases.map((id,i)=>({id,state:i<2?'PASS':i<4?'WORK':'WAIT'}))};
-  const publish=(age=0) => {data.updated_at=Date.now()/1000-age;const p=config.public+'/temporary.json';fs.writeFileSync(p,JSON.stringify(data));fs.renameSync(p,config.public+'/progress.json');};
-  publish();
+  const progress=(age=0) => publish('progress.json', JSON.stringify({...data,updated_at:Date.now()/1000-age}));
+  progress();
+  await wait(isMessage('Probíhá reorganizace knihovny.'));
+  publish('progress.json','{');
+  await wait(unavailable);
+  progress();
+  await wait(isMessage('Probíhá reorganizace knihovny.'));
+  await evaluate('document.querySelector("#workflow-progress-link a").click();true');
   await wait('document.getElementById("result").textContent === "Reorganizace knihovny"');
   await wait('document.querySelector("[data-phase=sqlite]").innerText.includes("128 / 3095")');
   for(const [width,height,mobile] of [[1366,768,false],[1600,900,false],[1920,1080,false],[2560,1440,false],[820,1180,true],[1180,820,true]]) {
@@ -308,21 +325,21 @@ let ws, stderr = '';
     const shot=await call('Page.captureScreenshot',{format:'png'},s);
     fs.writeFileSync(config.directory+'/service-'+width+'x'+height+'.png',Buffer.from(shot.data,'base64'));
   }
-  data.waiting_for_operator=true;data.phases[2].state=data.phases[3].state='PASS';publish();
+  data.waiting_for_operator=true;data.phases[2].state=data.phases[3].state='PASS';progress();
   await wait('document.getElementById("message").textContent.includes("čeká na výslovné rozhodnutí")');
-  publish(3600);
+  progress(3600);
   await wait('document.getElementById("result").textContent === "Stav neověřen"');
   if(await evaluate('document.getElementById("message").textContent.includes("Reorganizace probíhá")'))throw Error('Stale run shown live');
-  data.active=false;data.outcome='STOP';data.phases[4].state='STOP';data.error={message:'Běh byl zastaven.'};publish();
+  data.active=false;data.outcome='STOP';data.phases[4].state='STOP';data.error={message:'Běh byl zastaven.'};progress();
   await wait('document.getElementById("result").dataset.outcome === "STOP"');
   if(!await evaluate('document.querySelector("[data-phase=sqlite]").innerText.includes("128 / 3095")'))throw Error('Lost confirmed count');
-  data.outcome='NORMAL';data.phases.forEach(row=>row.state='PASS');publish(86400);
-  await wait('document.getElementById("result").dataset.outcome === "NORMAL"');
-  // A stale terminal record is explicitly a previous run, never a live execution.
+  data.outcome='NORMAL';data.phases.forEach(row=>row.state='PASS');data.app_ready=true;progress(86400);
+  await wait('document.getElementById("result").textContent === "Historický výsledek"');
   execFileSync('docker',['--context','default','start',config.backend],{stdio:'ignore'});
-  await new Promise(resolve=>setTimeout(resolve,1200));
-  if(await evaluate('document.body.innerText === "AnimeDB synthetic"'))throw Error('Health-only recovery bypassed host readiness');
-  data.app_ready=true;data.source_sha256='b'.repeat(64);data.result_url='/reorganization/approval/'+'b'.repeat(64);publish();
+  const healthRestored=()=>responses.some(r=>r.url===config.url+'/_service/app-health'&&r.status===200);
+  for(let i=0;i<100&&!healthRestored();i++)await new Promise(r=>setTimeout(r,100));
+  if(!healthRestored() || !await evaluate('location.pathname === "/_service/workflow"'))throw Error('Historical workflow redirected on renewed health');
+  progress();
   await wait('document.body.innerText === "AnimeDB synthetic"');
-  console.log(JSON.stringify({ordinaryOutage:true,liveCounts:true,cleanupWait:true,staleUnverified:true,stop:true,historicalNormal:true,returnToApp:true,viewports:6}));
+  console.log(JSON.stringify({ordinaryOutage:true,plannedMaintenance:true,malformedProgress:true,liveCounts:true,cleanupWait:true,staleUnverified:true,stop:true,historicalNormal:true,returnToApp:true,viewports:6}));
 })().catch(error => {console.error(error.stack);process.exitCode=1;}).finally(() => {if(ws)ws.close();chrome.kill('SIGTERM');});

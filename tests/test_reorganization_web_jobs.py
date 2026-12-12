@@ -247,7 +247,8 @@ check(JSON.stringify(Object.keys(body).sort())===JSON.stringify(['source_sha256'
     else: checks += "check(body.confirm===true&&JSON.stringify(body.directories)===JSON.stringify(Array.from({length:64},(_,i)=>'old/'+i).sort()),'submitted selection lost retained child/parent or other pages');"
     checks += "document.body.dataset.test='PASS';}catch(error){document.body.dataset.test=error.message}})();"
     page = tmp_path / 'cleanup.html'
-    page.write_text(html.replace('</body>', '<script>' + harness + script + checks + '</script></body>'))
+    workflow = "{const location={pathname:'/_service/workflow',search:'?source='+cleanup.source_sha256};"
+    page.write_text(html.replace('</body>', '<script>' + harness + workflow + script + '}' + checks + '</script></body>'))
     result = subprocess.run([chromium, '--headless', '--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage',
         '--virtual-time-budget=3500', '--dump-dom', page.as_uri()], capture_output=True, text=True, timeout=20)
     assert 'data-test="PASS"' in result.stdout, result.stdout[-6000:] + result.stderr[-1000:]
@@ -255,7 +256,8 @@ check(JSON.stringify(Object.keys(body).sort())===JSON.stringify(['source_sha256'
 
 @pytest.mark.parametrize('scenario,expected', [
     ('prepare_ready', 'RETURNED'), ('prepare_stop', 'RETURNED'), ('normal', 'RETURNED'),
-    ('health_only', 'STAY'), ('readiness_only', 'STAY'), ('wrong_source', 'STAY'), ('start_unverified', 'STAY'),
+    ('health_only', 'STAY'), ('readiness_only', 'STAY'), ('health_redirect', 'STAY'),
+    ('wrong_source', 'STAY'), ('start_unverified', 'STAY'),
     ('execution_not_started', 'RETURNED'),
 ])
 def test_edge_returns_only_to_bound_result_after_verified_restart(scenario, expected):
@@ -266,13 +268,14 @@ def test_edge_returns_only_to_bound_result_after_verified_restart(scenario, expe
     source, request_id = 'a' * 64, 'b' * 64
     prepare_job = scenario.startswith('prepare')
     initial = '/reorganization/jobs/' + request_id if prepare_job else '/_service/workflow?source=' + source
-    target = '/reorganization/jobs/' + request_id if scenario == 'prepare_stop' else '/reorganization/approval/' + source
+    result_url = initial if scenario == 'prepare_stop' else '/reorganization/approval/' + source
+    target = initial if prepare_job else result_url
     from time import time
     state = {'version': 1, 'run_id': 'c' * 32, 'active': False, 'updated_at': time(),
         'outcome': 'UNVERIFIED' if scenario in {'prepare_ready', 'start_unverified'} else 'STOP' if scenario in {'prepare_stop','execution_not_started'} else 'NORMAL',
         'completed': 0, 'rename_completed': 0, 'total': 0, 'app_ready': scenario != 'health_only',
         'source_sha256': 'd' * 64 if scenario == 'wrong_source' else source,
-        'result_url': target, 'stage': 'ready' if scenario in {'prepare_ready', 'start_unverified'} else 'execution_not_started' if scenario == 'execution_not_started' else 'stopped',
+        'result_url': result_url, 'stage': 'ready' if scenario in {'prepare_ready', 'start_unverified'} else 'execution_not_started' if scenario == 'execution_not_started' else 'stopped',
         'detail': 'Ověřený restart', 'phases': [{'id': name, 'state': 'PASS'} for name in
             ('manifest', 'folders', 'rename', 'sqlite', 'cleanup', 'verification')]}
     page = (assets / 'index.html').read_text().replace('</body>', "<script>setTimeout(()=>document.body.dataset.test='STAY',400)</script></body>")
@@ -291,10 +294,16 @@ def test_edge_returns_only_to_bound_result_after_verified_restart(scenario, expe
             elif self.path == '/_service/control/cleanup':
                 body, code, content_type = '{"waiting":false}', 200, 'application/json'
             elif self.path == '/_service/app-health':
-                body, code, content_type = 'ok', 503 if scenario == 'readiness_only' else 200, 'text/plain'
+                code = {'readiness_only': 503, 'health_redirect': 302}.get(scenario, 200)
+                body, content_type = 'ok', 'text/plain'
+            elif self.path == '/other-health':
+                body, code, content_type = 'ok', 200, 'text/plain'
             else:
                 body, code, content_type = '', 404, 'text/plain'
-            self.send_response(code); self.send_header('Content-Type', content_type); self.end_headers()
+            self.send_response(code); self.send_header('Content-Type', content_type)
+            if code == 302:
+                self.send_header('Location', '/other-health')
+            self.end_headers()
             self.wfile.write(body.encode())
         def log_message(self, *args): pass
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)

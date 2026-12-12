@@ -5,8 +5,11 @@
 :root{color-scheme:dark;font:16px system-ui,sans-serif;background:#10141d;color:#e2e8f2}body{margin:0;padding:clamp(20px,5vw,64px)}main{max-width:900px;margin:auto}h1{font-size:clamp(24px,4vw,32px);font-weight:600}p{line-height:1.6}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{text-align:left;border-bottom:1px solid #30394a;padding:14px 8px}th{font-weight:500}td{overflow-wrap:anywhere}.PASS{color:#8bdab1}.WORK{color:#9dc7ff}.STOP{color:#ffa7a7}.WAIT,small{color:#a6b2c7}#result{font-weight:600}#confirmed,.path{overflow-wrap:anywhere}footer{color:#a6b2c7;font-size:14px}a{color:#9dc7ff}section{border:1px solid #30394a;border-radius:8px;padding:clamp(16px,3vw,28px);margin:24px 0}input,button{font:inherit}input[type=text],input[type=search]{display:block;box-sizing:border-box;width:100%;background:#171f2e;color:inherit;border:1px solid #526079;border-radius:4px;min-height:44px;padding:8px;margin:8px 0 16px}button{min-height:44px;padding:8px 16px;border:1px solid #526079;border-radius:4px;background:#25354e;color:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:default}.controls{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:16px 0}.candidate{display:flex;gap:12px;align-items:flex-start;border-top:1px solid #30394a;min-height:44px;padding:12px 0}.candidate input,input[type=checkbox]{width:20px;height:20px;flex-shrink:0}pre{white-space:pre-wrap;overflow-wrap:anywhere}summary{min-height:44px;cursor:pointer;display:list-item;padding-block:8px}#cleanup-selected{font-weight:600}details{margin-block:16px}button:focus-visible,summary:focus-visible{outline:3px solid #9dc7ff;outline-offset:3px}[hidden]{display:none!important}#cleanup-feedback{min-height:24px}#cleanup-stop{border-color:#a95862}.danger{border-top:1px solid #526079;margin-top:24px;padding-top:20px}@media(max-width:520px){body{padding:16px}th,td{padding:12px 4px}.controls button{flex:1 1 auto}}
 </style><script defer src="/_service/service.js"></script></head>
 <body><main><h1>AnimeDB – Servisní přehled</h1>
-<p id="message" role="status">Aplikace je momentálně nedostupná. Stav reorganizace není ověřen.</p>
+<p id="message" role="status">Stav aplikace se nepodařilo ověřit.</p>
+<p id="workflow-progress-link" hidden><a href="/_service/workflow">Sledovat průběh reorganizace</a></p>
+<div id="workflow-details" hidden>
 <p id="result">Stav neověřen</p>
+<div id="workflow-snapshot" hidden>
 <p id="workflow-stage" role="status"></p>
 <table aria-label="Průběh reorganizace"><thead><tr><th>Fáze</th><th>Stav</th><th>Potvrzeno</th></tr></thead><tbody>
 <tr data-phase="manifest"><th>Příprava návrhu</th><td>Čeká se</td><td></td></tr>
@@ -18,6 +21,7 @@
 </tbody></table>
 <p id="confirmed"></p>
 <p id="service-completion" hidden></p>
+</div>
 <section id="protection-panel" hidden aria-labelledby="protection-heading">
 <h2 id="protection-heading">Ruční snapshot a provozní výluka</h2>
 <p>V DSM vytvořte nový snapshot sdílené složky Anime a uzamkněte jej. Snapshot musí vzniknout až po níže uvedeném manifestu.</p>
@@ -60,7 +64,8 @@
 </section>
 <p id="cleanup-feedback" role="status"></p>
 <p id="workflow-result" hidden><a href="#">Otevřít výsledek v aplikaci</a></p>
-<details><summary>Technické podrobnosti průběhu</summary><pre id="service-technical"></pre></details>
+<details id="workflow-technical" hidden><summary>Technické podrobnosti průběhu</summary><pre id="service-technical"></pre></details>
+</div>
 <p><a href="/">Zpět do katalogu</a> · <a href="/reorganization/approval">Výsledky a schválené návrhy</a></p>
 <footer>Odvozený přehled, aktualizace přibližně každých 5 sekund. Autoritou jsou E1/E7 a přesná E7H evidence. Požadavky ani execution se automaticky neopakují.<p>AnimeDB V6.5 · Build Neznámé · Nginx <span id="animedb-nginx-version">Neznámé</span></p></footer>
 <noscript><p>Pro živý přehled zapněte JavaScript. Bez aktualizací zůstává stav neověřený.</p></noscript>

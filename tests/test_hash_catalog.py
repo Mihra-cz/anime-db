@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from pathlib import Path
 
 import pytest
 from sqlalchemy import select
@@ -7,6 +8,7 @@ from sqlalchemy import select
 from app.database import Base, make_engine, make_session_factory
 from app import models
 from app.scanner.service import iter_external_subtitles
+from test_v6_p2c_execution_guard import small_case  # pytest fixture
 
 
 @pytest.fixture
@@ -263,3 +265,362 @@ def test_unavailable_library_stops_without_a_hash(library, tmp_path):
     with pytest.raises(LibraryUnavailableError):
         run(library, tmp_path)
     assert hashes(library) == {}
+
+
+@pytest.fixture
+def catalog_cli(library, monkeypatch):
+    from app.tools.hash_catalog import main
+
+    root, db, _, _ = library
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db}")
+    monkeypatch.setenv("ANIME_PATH", str(root))
+    monkeypatch.setenv("REQUIRE_MOUNT", "false")
+    return main
+
+
+@pytest.fixture
+def catalog_manifest(library, monkeypatch):
+    from contextlib import contextmanager
+
+    from app import target_execution_guard as guard
+    from app.tools import hash_catalog
+
+    root, db, _, _ = library
+    manifest = "a" * 64
+
+    @contextmanager
+    def normal(database):
+        assert database == db
+        yield guard.NormalOperation(manifest), None, None, b""
+
+    def readonly_media(path, require_mount):
+        assert path == root and require_mount is True
+
+    monkeypatch.setattr(hash_catalog, "_guard_state", normal)
+    monkeypatch.setattr(hash_catalog, "_assert_library", readonly_media)
+    return manifest
+
+
+@pytest.mark.parametrize("coverage", ["empty", "new", "partial", "complete"])
+def test_lifecycle_check_reports_shared_coverage_without_writes(
+    catalog_cli, catalog_manifest, library, capsys, coverage,
+):
+    root, db, _, sessions = library
+    with sessions.begin() as session:
+        add_video(session, "../unsafe.mkv")
+        add_video(session, "IMPORT/staged.mkv")
+        add_video(session, "bad\x00name.mkv")
+        if coverage != "empty":
+            add_video(session, "movie.mkv")
+            session.add(models.UnresolvedExternalSubtitle(
+                relative_path="movie.srt", filename="movie.srt", extension=".srt",
+            ))
+        if coverage in {"partial", "complete"}:
+            session.add(models.FileHash(
+                relative_path="movie.mkv", sha256="d" * 64, size_bytes=1, mtime_ns=1,
+            ))
+        if coverage == "complete":
+            session.add(models.FileHash(
+                relative_path="movie.srt", sha256="e" * 64, size_bytes=1, mtime_ns=1,
+            ))
+
+    before = db.read_bytes()
+    assert catalog_cli(["--lifecycle-check", catalog_manifest]) == 0
+    expected = "true" if coverage in {"empty", "complete"} else "false"
+    assert capsys.readouterr().out == f'{{"complete":{expected}}}\n'
+    assert db.read_bytes() == before
+    assert list(root.iterdir()) == []
+
+
+@pytest.mark.parametrize("schema_sql", [
+    "DROP TABLE file_hashes",
+    "DROP INDEX ix_file_hashes_sha256_size",
+    """INSERT INTO external_subtitle_compatibilities
+       (external_subtitle_id, video_id, status, match_method)
+       VALUES (999, 999, 'automatic_match', 'filename')""",
+])
+def test_lifecycle_check_rejects_missing_schema_or_invalid_database(
+    catalog_cli, catalog_manifest, library, capsys, schema_sql,
+):
+    with sqlite3.connect(library[1]) as connection:
+        connection.execute(schema_sql)
+    assert catalog_cli(["--lifecycle-check", catalog_manifest]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_lifecycle_check_rejects_wrong_manifest(catalog_cli, catalog_manifest, capsys):
+    assert catalog_cli(["--lifecycle-check", "b" * 64]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_lifecycle_check_rejects_missing_guard(catalog_cli, monkeypatch, capsys):
+    from app.tools import hash_catalog
+
+    monkeypatch.setattr(hash_catalog, "_assert_library", lambda *_args, **_kwargs: None)
+    assert catalog_cli(["--lifecycle-check", "a" * 64]) == 1
+    assert capsys.readouterr().out == ""
+
+
+def test_lifecycle_batch_signals_only_after_last_eligible_path(catalog_cli, library):
+    root, _, _, sessions = library
+    with sessions.begin() as session:
+        for path in ("a.mkv", "b.mkv"):
+            add_video(session, path)
+            (root / path).write_bytes(path.encode())
+        add_video(session, "broken/../invalid.mkv")
+        add_video(session, "IMPORT/staged.mkv")
+
+    args = ["--once", "--lifecycle-exit", "--max-videos", "1"]
+    assert catalog_cli(args) == 0
+    first_batch = hashes(library)
+    assert set(first_batch) == {"a.mkv"}
+    assert catalog_cli(args) == 3
+    assert set(hashes(library)) == {"a.mkv", "b.mkv"}
+    assert hashes(library)["a.mkv"] == first_batch["a.mkv"]
+    assert catalog_cli(["--once"]) == 0
+
+
+def test_lifecycle_batch_does_not_signal_with_unavailable_eligible_path(catalog_cli, library):
+    with library[3].begin() as session:
+        add_video(session, "missing.mkv")
+    assert catalog_cli(["--once", "--lifecycle-exit"]) == 0
+    assert hashes(library) == {}
+
+
+def test_lifecycle_batch_does_not_signal_if_catalogue_changes_during_read(catalog_cli, library, monkeypatch):
+    from app.tools import hash_catalog
+
+    root, _, _, sessions = library
+    (root / "movie.mkv").write_bytes(b"abc")
+    with sessions.begin() as session:
+        add_video(session, "movie.mkv")
+    read = os.read
+
+    def uncatalog_during_read(fd, size):
+        data = read(fd, size)
+        if data:
+            with sessions.begin() as session:
+                session.delete(session.scalar(select(models.Video)))
+        return data
+
+    monkeypatch.setattr(hash_catalog.os, "read", uncatalog_during_read)
+    assert catalog_cli(["--once", "--lifecycle-exit"]) == 0
+    assert hashes(library) == {}
+
+
+def test_lifecycle_batch_does_not_signal_after_interruption(catalog_cli, library, monkeypatch):
+    from app.tools import hash_catalog
+
+    run_batch = hash_catalog.run_batch
+    signal_handlers = {}
+
+    def interrupt(*args, **kwargs):
+        signal_handlers[hash_catalog.signal.SIGTERM](None, None)
+        return run_batch(*args, **kwargs)
+
+    monkeypatch.setattr(hash_catalog, "run_batch", interrupt)
+    monkeypatch.setattr(hash_catalog.signal, "signal", signal_handlers.__setitem__)
+    assert catalog_cli(["--once", "--lifecycle-exit"]) == 0
+    assert hashes(library) == {}
+
+
+def test_lifecycle_batch_does_not_signal_when_sqlite_is_busy(catalog_cli, library):
+    with sqlite3.connect(library[1]) as connection:
+        connection.execute("BEGIN EXCLUSIVE")
+        assert catalog_cli(["--once", "--lifecycle-exit"]) == 0
+
+
+
+def test_lifecycle_check_supports_optional_completeness_extension(
+    catalog_cli, catalog_manifest, library, capsys,
+):
+    from app.completeness_decisions import DECISIONS
+
+    with library[2].begin() as connection:
+        DECISIONS.create(connection)
+    assert catalog_cli(["--lifecycle-check", catalog_manifest]) == 0
+    assert capsys.readouterr().out == '{"complete":true}\n'
+
+
+@pytest.fixture
+def isolated_guard_case(tmp_path, monkeypatch, request):
+    from app import maintenance, target_execution_filesystem, target_execution_mounts
+
+    # Keep the scratch filesystem operations real while isolating the fixture
+    # from unrelated host mounts that appear and disappear during CI.
+    fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        mount_id = target_execution_mounts._mount_id(fd)
+    finally:
+        os.close(fd)
+    mount_line = next(line for line in Path("/proc/self/mountinfo").read_text().splitlines()
+                      if line.split()[0] == str(mount_id))
+    scratch_mounts = target_execution_mounts._parse_mounts(mount_line)
+    monkeypatch.setattr(target_execution_filesystem, "_read_mounts", lambda: scratch_mounts)
+    monkeypatch.setattr(maintenance, "_read_mounts", lambda: scratch_mounts)
+    return request.getfixturevalue("small_case")
+
+
+def test_lifecycle_check_accepts_the_exact_completed_e7_guard(isolated_guard_case, monkeypatch, capsys):
+    from app.maintenance import ScratchMaintenance
+    from app.target_execution_guard import complete_reorganization
+    from app.tools import hash_catalog
+
+    owner, db, manifest = isolated_guard_case
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db}")
+    monkeypatch.setenv("ANIME_PATH", str(owner.root))
+    monkeypatch.setattr(hash_catalog, "_assert_library", lambda *_args, **_kwargs: None)
+
+    args = ["--lifecycle-check", manifest.manifest_id]
+    assert hash_catalog.main(args) == 1
+    with ScratchMaintenance(db, owner.root).maintenance() as lease:
+        owner.execute(manifest, maintenance_owner=lease, resume_scanning=True)
+    assert hash_catalog.main(args) == 1
+    assert capsys.readouterr().out == ""
+
+    engine = make_engine(f"sqlite:///{db}")
+    try:
+        complete_reorganization(engine, owner.root)
+        with engine.begin() as connection:
+            connection.exec_driver_sql("PRAGMA user_version=9")
+    finally:
+        engine.dispose()
+
+    before = db.read_bytes()
+    assert hash_catalog.main(args) == 0
+    assert capsys.readouterr().out == '{"complete":false}\n'
+    assert hash_catalog.main(["--lifecycle-check", "0" * 64]) == 1
+    assert capsys.readouterr().out == ""
+    assert db.read_bytes() == before
+
+
+def test_lifecycle_check_recognizes_full_catalog_at_nexus_scale(
+    catalog_cli, catalog_manifest, library, capsys,
+):
+    _, _, engine, _ = library
+    videos = [
+        {"relative_path": f"video/{index}.mkv", "filename": f"{index}.mkv",
+         "root_folder": "video", "size": 1, "mtime_ns": 1}
+        for index in range(3095)
+    ]
+    subtitles = [
+        {"relative_path": f"subs/{index}.srt", "codec": "srt"}
+        for index in range(2642)
+    ]
+    with engine.begin() as connection:
+        connection.execute(models.Video.__table__.insert(), videos)
+        connection.execute(models.ExternalSubtitle.__table__.insert(), subtitles)
+        connection.execute(models.FileHash.__table__.insert(), [
+            {"relative_path": row["relative_path"], "sha256": f"{index:064x}",
+             "size_bytes": 1, "mtime_ns": 1}
+            for index, row in enumerate(videos + subtitles)
+        ])
+
+    assert catalog_cli(["--lifecycle-check", catalog_manifest]) == 0
+    assert capsys.readouterr().out == '{"complete":true}\n'
+    assert len(hashes(library)) == 5737
+
+
+def test_lifecycle_check_reads_f1_migrated_schema_in_one_snapshot(
+    catalog_cli, catalog_manifest, library, monkeypatch, capsys,
+):
+    from app.migrations import migrate_hash_catalog_schema
+    from app.tools import hash_catalog
+
+    _, db, engine, _ = library
+    with engine.begin() as connection:
+        connection.exec_driver_sql("DROP TABLE file_hashes")
+    assert migrate_hash_catalog_schema(engine)
+    before = db.read_bytes()
+    validate_schema = hash_catalog._validate_catalog_schema
+
+    def validate_inside_snapshot(connection):
+        assert connection.connection.dbapi_connection.in_transaction
+        validate_schema(connection)
+
+    monkeypatch.setattr(hash_catalog, "_validate_catalog_schema", validate_inside_snapshot)
+    assert catalog_cli(["--lifecycle-check", catalog_manifest]) == 0
+    assert capsys.readouterr().out == '{"complete":true}\n'
+    assert db.read_bytes() == before
+
+
+@pytest.mark.parametrize(("current_manifest", "expected"), [
+    ("a" * 64, 3),
+    ("b" * 64, 1),
+    (None, 1),
+])
+def test_managed_batch_requires_the_expected_current_normal_guard(
+    catalog_cli, library, monkeypatch, current_manifest, expected,
+):
+    from contextlib import contextmanager
+
+    from app.target_execution_guard import NormalOperation
+    from app.tools import hash_catalog
+
+    _, db, _, sessions = library
+    with sessions.begin() as session:
+        add_video(session, "movie.mkv")
+        session.add(models.FileHash(
+            relative_path="movie.mkv", sha256="d" * 64, size_bytes=1, mtime_ns=1,
+        ))
+
+    @contextmanager
+    def admission(*_args):
+        yield NormalOperation(current_manifest) if current_manifest else None
+
+    def unexpected_open(*_args):
+        pytest.fail("A managed batch read an already catalogued file")
+
+    monkeypatch.setattr(hash_catalog, "ordinary_scan_admission", admission)
+    monkeypatch.setattr(hash_catalog, "_open_file", unexpected_open)
+    cursor = db.parent / "hash-catalog-cursors.json"
+    assert catalog_cli(["--once", "--lifecycle-exit", "--lifecycle-manifest", "a" * 64]) == expected
+    assert cursor.exists() is (expected == 3)
+    assert hashes(library) == {"movie.mkv": "d" * 64}
+
+
+@pytest.mark.parametrize("args", [
+    ["--once", "--lifecycle-manifest", "a" * 64],
+    ["--once", "--lifecycle-exit", "--lifecycle-manifest", "A" * 64],
+    ["--once", "--lifecycle-exit", "--lifecycle-manifest", ""],
+])
+def test_managed_batch_rejects_noncanonical_manifest_or_mode(catalog_cli, library, args):
+    with pytest.raises(SystemExit) as exc:
+        catalog_cli(args)
+    assert exc.value.code == 2
+    assert not (library[1].parent / "hash-catalog-cursors.json").exists()
+
+
+def test_completed_production_shaped_catalog_is_not_reread_or_rehashed(catalog_cli, library, monkeypatch):
+    from app.tools import hash_catalog
+
+    _, db, engine, sessions = library
+    videos = [{"relative_path": f"video/{index}.mkv", "filename": f"{index}.mkv",
+               "root_folder": "video", "size": 1, "mtime_ns": 1} for index in range(3095)]
+    subtitles = [{"relative_path": f"subs/{index}.srt", "codec": "srt"} for index in range(2641)]
+    with engine.begin() as connection:
+        connection.execute(models.Video.__table__.insert(), videos)
+        connection.execute(models.ExternalSubtitle.__table__.insert(), subtitles)
+    with sessions.begin() as session:
+        # One locator in both subtitle sources is one eligible path, not two.
+        session.add(models.ExternalSubtitle(relative_path="subs/shared.srt", codec="srt"))
+        session.add(models.UnresolvedExternalSubtitle(
+            relative_path="subs/shared.srt", filename="shared.srt", extension=".srt"))
+        add_video(session, "IMPORT/staged.mkv")
+        add_video(session, "broken/../invalid.mkv")
+    eligible = [row["relative_path"] for row in videos + subtitles] + ["subs/shared.srt"]
+    with engine.begin() as connection:
+        connection.execute(models.FileHash.__table__.insert(), [
+            {"relative_path": path, "sha256": f"{index:064x}", "size_bytes": 1, "mtime_ns": 1}
+            for index, path in enumerate(eligible)])
+    before = hashes(library)
+    assert len(before) == 5737
+
+    def no_media_read(*_args, **_kwargs):
+        raise AssertionError("a completed catalog must not open media")
+
+    monkeypatch.setattr(hash_catalog, "_open_file", no_media_read)
+    assert catalog_cli(["--once", "--lifecycle-exit"]) == 3
+    assert hashes(library) == before
+    with sqlite3.connect(db) as conn:
+        assert conn.execute("SELECT count(*) FROM file_hashes").fetchone() == (5737,)

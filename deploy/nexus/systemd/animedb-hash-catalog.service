@@ -7,7 +7,9 @@ PartOf=anime-db.service
 
 [Service]
 Type=exec
-ExecStart=/usr/bin/python3 /usr/local/libexec/anime-db/hash_catalog_service.py
+ExecStart=/usr/bin/python3 /usr/local/libexec/anime-db/hash_catalog_service.py --scheduled-batch
+SuccessExitStatus=3
+ExecStopPost=/usr/bin/python3 /usr/local/libexec/anime-db/hash_catalog_service.py --queue-finalize
 ExecStop=-/usr/bin/docker stop --time 30 animedb-hash-catalog
 TimeoutStopSec=45
 StandardOutput=journal

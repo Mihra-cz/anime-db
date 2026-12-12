@@ -64,8 +64,23 @@ def test_hash_service_uses_approved_image_and_shared_readonly_media(tmp_path):
     launch = worker_command(deployment, config, run=render)
     assert launch[-9:] == ["run", "--rm", "--no-deps", "-T", "--pull", "never",
                            "--name", "animedb-hash-catalog", "hash-catalog"]
+    assert worker_command(deployment, config, run=render, scheduled=True)[-3:] == [
+        "hash-catalog", "--once", "--lifecycle-exit",
+    ]
     override.write_text(override.read_text().replace(
-        "  hash-catalog:\n    image: anime-db:v6-db40987",
-        "  hash-catalog:\n    image: anime-db:nexus"))
+        "  hash-catalog:\n", "  hash-catalog:\n    command: [--once, --rate-mib, '8', --max-videos, '4']\n",
+    ))
+    assert worker_command(deployment, config, run=render, scheduled=True)[-7:] == [
+        "hash-catalog", "--once", "--rate-mib", "8", "--max-videos", "4", "--lifecycle-exit",
+    ]
+    assert worker_command(deployment, config, ["--migrate-schema"], run=render)[-2:] == [
+        "hash-catalog", "--migrate-schema",
+    ]
+    manifest = "a" * 64
+    scheduled = worker_command(deployment, config, ["--lifecycle-manifest", manifest],
+                               run=render, scheduled=True)
+    assert scheduled[-3:] == ["--lifecycle-exit", "--lifecycle-manifest", manifest]
+    override.write_text("    image: anime-db:nexus\n".join(
+        override.read_text().rsplit("    image: anime-db:v6-db40987\n", 1)))
     with pytest.raises(ValueError, match="image"):
         worker_command(deployment, config, run=render)

@@ -401,8 +401,9 @@ class Forbidden(ValueError):
 
 
 class Coordinator:
-    def __init__(self, config, *, run=run_command, healthy=check_health):
+    def __init__(self, config, *, run=run_command, healthy=check_health, hash_lifecycle=None):
         self.config, self.run, self.healthy = config, run, healthy
+        self.hash_lifecycle = hash_lifecycle
         self._runtime = {getattr(config,name): RuntimeDirectory(getattr(config,name),config.uid,config.gid)
             for name in RUNTIME_DIRECTORIES}
         self.active_source = None
@@ -682,6 +683,25 @@ class Coordinator:
         finally:
             self.end_heartbeat()
 
+    def record_hash_intent(self, request, *, completed=None):
+        if self.hash_lifecycle is None:
+            return False
+        identity = request['source_sha256'], request['approved_sha256'], request['manifest_id']
+        try:
+            if completed is None:
+                self.hash_lifecycle.expect_normal(*identity)
+                return True
+            try:
+                from hash_catalog_service import completed_result
+            except ImportError:
+                from deploy.nexus.hash_catalog_service import completed_result
+            if completed_result(completed):
+                self.hash_lifecycle.record_normal(*identity)
+                return True
+        except Exception as error:
+            print(f'SHA catalog intent could not be recorded: {error}', flush=True)
+        return False
+
     def done(self, request_id, kind, state):
         self.write_json(self.config.private_dir / f'{request_id}.{kind}-done.json',
             dict(version=1,request_id=request_id,kind=kind,state=state),exclusive=True)
@@ -817,6 +837,7 @@ class Coordinator:
                 phase='execution'
                 self.end_heartbeat()
                 self.active_source=source
+                self.record_hash_intent(data)
                 execution_attempted=True
                 result=self.measured_worker('execute',request_id,kind)
                 execution_returned=True
@@ -824,6 +845,7 @@ class Coordinator:
                 if not all(self.valid_identity_result(row,data,'NORMAL') for row in (result,original)):
                     raise failure('EVIDENCE_UNCERTAIN')
                 self.active_source=None
+                hash_intent = self.record_hash_intent(data, completed=original)
                 phase='app_restart'
                 try:self.restart_app(source=source,outcome='NORMAL')
                 except Exception:
@@ -841,6 +863,11 @@ class Coordinator:
                     self.progress(stage='normal',detail='E7 skončilo NORMAL a dostupnost aplikace je ověřená.',source=source,
                         outcome='NORMAL',active=False,app_ready=True,app_restart_state=self.app_restart_state)
                 self.done(request_id,kind,'NORMAL')
+                if hash_intent and self.app_restart_state == 'available':
+                    try:
+                        self.hash_lifecycle.resume()
+                    except Exception as error:
+                        print(f'SHA catalog activation deferred: {error}', flush=True)
         except Exception as error:
             self.end_heartbeat()
             self.active_source=None
@@ -1205,7 +1232,14 @@ def main():
     config=load_config(args.config)
     lock=os.open(config.private_dir/'coordinator.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    coordinator=Coordinator(config)
+    hash_lifecycle = None
+    if args.config == Path('/etc/anime-db/reorganization-coordinator.json'):
+        try:
+            from hash_catalog_service import HashLifecycle
+        except ImportError:
+            from deploy.nexus.hash_catalog_service import HashLifecycle
+        hash_lifecycle = HashLifecycle(config)
+    coordinator=Coordinator(config, hash_lifecycle=hash_lifecycle)
     coordinator.recover()
     server=make_control_server(coordinator)
     thread=threading.Thread(target=server.serve_forever,daemon=True)

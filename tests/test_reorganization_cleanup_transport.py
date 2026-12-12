@@ -149,7 +149,8 @@ setTimeout(async()=>{try {
 }catch(error){document.body.dataset.test=error.message}},50);
 '''
     page = tmp_path/'bulk.html'
-    page.write_text(html.replace('</body>','<script>'+setup+(ASSETS/'service.js').read_text()+check+'</script></body>'))
+    workflow = "{const location={pathname:'/_service/workflow',search:'?source='+source};"
+    page.write_text(html.replace('</body>', '<script>'+setup+workflow+(ASSETS/'service.js').read_text()+'}'+check+'</script></body>'))
     result = subprocess.run([chromium,'--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
         '--virtual-time-budget=3500','--dump-dom',page.as_uri()],capture_output=True,text=True,timeout=20)
     assert 'data-test="PASS"' in result.stdout, result.stdout[-2000:]+result.stderr[-1000:]
@@ -185,7 +186,9 @@ window.fetch=async url=>url.endsWith('progress.json')?new Response(JSON.stringif
  document.body.dataset.test='PASS';
 }catch(error){document.body.dataset.test=error.message}})();
 '''
-    page=tmp_path/'restart.html';page.write_text(html.replace('</body>','<script>'+setup+(ASSETS/'service.js').read_text()+check+'</script></body>'))
+    page=tmp_path/'restart.html'
+    workflow = "{const location={pathname:'/_service/workflow',search:'?source='+progress.source_sha256};"
+    page.write_text(html.replace('</body>', '<script>'+setup+workflow+(ASSETS/'service.js').read_text()+'}'+check+'</script></body>'))
     result=subprocess.run([chromium,'--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
         '--virtual-time-budget=3500','--dump-dom',page.as_uri()],capture_output=True,text=True,timeout=20)
     import re

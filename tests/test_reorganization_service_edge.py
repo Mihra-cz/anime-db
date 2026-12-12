@@ -126,7 +126,8 @@ def test_same_url_service_fallback_and_truthful_browser_states(tmp_path, request
                 assert requests.count('POST /timeout 504') == 1
             else:
                 assert not any(line.startswith('POST /submit ') for line in requests)
-                assert requests.count('GET /reorganization/approval/' + 'b' * 64 + ' 200') == 1
+                assert requests.count('GET / 200') >= 2
+                assert not any(line.startswith('GET /reorganization/approval/') for line in requests)
             return
         if scenario == 'approval':
             # Create the existing synthetic fixture after Docker mounts are stable.
@@ -277,7 +278,16 @@ def test_same_url_service_fallback_and_truthful_browser_states(tmp_path, request
         assert http_request(url)[0] == 503
         assert 'Servisní přehled' in http_request(url)[1]
         assert http_request(url + '/_service/progress.json')[0] == 404
+        assert http_request(url + '/_service/maintenance.json')[0] == 404
         assert http_request(url + '/_service/nginx.conf')[0] == 404
+        marker = public / 'maintenance.json'
+        marker.write_text('{}')
+        with urllib.request.urlopen(url + '/_service/maintenance.json', timeout=8) as response:
+            assert response.headers.get('Cache-Control') == 'no-store'
+            assert response.read() == b'{}'
+        assert http_request(url + '/_service/maintenance.json', data=b'replacement')[0] == 405
+        assert marker.read_text() == '{}'
+        marker.unlink()
         config = tmp_path / 'browser.json'
         config.write_text(json.dumps(dict(url=url, public=str(public), directory=str(tmp_path), backend=backend)))
         browser = subprocess.run(['node', str(Path(__file__).with_name('v6_service_edge_browser.cjs')), str(config)],

@@ -10,44 +10,82 @@
     app_restart_failed:'Návrat aplikace vyžaduje kontrolu správce.', normal:'Schválená reorganizace byla dokončena.',
     ready:'Přesný návrh je připravený ke kontrole a schválení.', stopped:'Práce byla zastavena; je potřeba zásah správce.'};
   const sha = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
-  const requestedSource = new URLSearchParams(location.search).get('source');
+  const explicitWorkflow = location.pathname === '/_service/workflow';
+  const requestedSource = explicitWorkflow ? new URLSearchParams(location.search).get('source') : null;
   const requestedJob = location.pathname.match(/^\/reorganization\/jobs\/([a-f0-9]{64})$/)?.[1];
+  const jobUrl = requestedJob ? '/reorganization/jobs/' + requestedJob : null;
+  const workflowPage = explicitWorkflow || Boolean(requestedJob);
   const message = document.getElementById('message');
   const result = document.getElementById('result');
+  const progressLink = document.getElementById('workflow-progress-link');
+  const workflowSnapshot = document.getElementById('workflow-snapshot');
+  const workflowTechnical = document.getElementById('workflow-technical');
   const confirmed = document.getElementById('confirmed');
   const stage = document.getElementById('workflow-stage');
   const cleanupPanel = document.getElementById('cleanup-panel');
   const feedback = document.getElementById('cleanup-feedback');
   const selected = new Set();
-  let snapshot = null, serverTime = 0, receivedAt = 0, reachable = false;
+  let snapshot = null, progressClock = null, maintenance = null, maintenanceClock = null;
+  let appHealth = 'unknown';
   let cleanup = null, cleanupPage = 0, decidedProposal = null, submitting = false;
   let selectionProposal = null, submissionState = null, decisionEpoch = 0, polling = false;
   let cleanupSource = sha(requestedSource) ? requestedSource : null, cleanupOutcome = null;
   let protection = null, protectionSent = null, protectionSubmitting = false, protectionChallenge = null;
   const protectionPanel = document.getElementById('protection-panel');
   const protectionFeedback = document.getElementById('protection-feedback');
+  document.getElementById('workflow-details').hidden = !workflowPage;
   const element = (tag, text) => {
     const node = document.createElement(tag); node.textContent = text; return node;
   };
   function valid(data) {
-    return data && data.version === 1 && /^[a-f0-9]{32}$/.test(data.run_id) &&
+    return data && data.version === 1 && typeof data.run_id === 'string' && /^[a-f0-9]{32}$/.test(data.run_id) &&
       typeof data.active === 'boolean' && Number.isFinite(data.updated_at) &&
+      Number.isFinite(new Date(data.updated_at * 1000).getTime()) &&
       ['NORMAL', 'STOP', 'UNVERIFIED'].includes(data.outcome) &&
       Number.isInteger(data.completed) && data.completed >= 0 &&
       Number.isInteger(data.rename_completed) && data.rename_completed >= 0 &&
       (data.total === null || (Number.isInteger(data.total) && data.total >= data.completed && data.total >= data.rename_completed)) &&
       Array.isArray(data.phases) && data.phases.length === phases.length &&
-      data.phases.every((row, i) => row.id === phases[i] && states.has(row.state)) &&
-      (!requestedSource || (sha(requestedSource) && data.source_sha256 === requestedSource));
+      data.phases.every((row, i) => row?.id === phases[i] && states.has(row.state)) &&
+      (requestedSource === null || (sha(requestedSource) && data.source_sha256 === requestedSource));
+  }
+  function freshProgress() {
+    if (!progressClock) return false;
+    const age = progressClock() - snapshot.updated_at;
+    return age >= -5 && age <= 16;
+  }
+  function renderStatus(fresh) {
+    // Both publishers mark manifest PASS once E7 establishes its execution guard.
+    // The coordinator also publishes preparation and app startup, outside E7.
+    const executing = fresh && snapshot.active && snapshot.outcome === 'UNVERIFIED' &&
+      (snapshot.stage === 'execution' || snapshot.stage === undefined) &&
+      snapshot.phases[0].state === 'PASS';
+    const now = maintenanceClock?.();
+    const planned = maintenance && maintenance.started_at <= now && now < maintenance.expires_at;
+    if (appHealth === 'available') message.textContent = 'Aplikace AnimeDB je dostupná.';
+    else if (executing) message.textContent = 'Probíhá reorganizace knihovny.';
+    else if (planned) message.textContent = 'Probíhá plánovaná údržba AnimeDB.';
+    else message.textContent = appHealth === 'unavailable'
+      ? 'Aplikace AnimeDB je momentálně nedostupná.' : 'Stav aplikace se nepodařilo ověřit.';
+    progressLink.hidden = workflowPage || appHealth === 'available' || !executing || !sha(snapshot.source_sha256);
+    if (!progressLink.hidden) progressLink.querySelector('a').href = '/_service/workflow?source=' + snapshot.source_sha256;
   }
   function render() {
-    const data = snapshot;
-    const age = data ? serverTime + (performance.now() - receivedAt) / 1000 - data.updated_at : Infinity;
-    const fresh = reachable && age >= -5 && age <= 16;
+    const fresh = freshProgress();
+    if (!workflowPage) {
+      renderStatus(fresh);
+      return;
+    }
+    const source = requestedSource ?? cleanupSource;
+    const bound = (source && snapshot?.source_sha256 === source) || (jobUrl && snapshot?.result_url === jobUrl);
+    const liveOverview = explicitWorkflow && !source && fresh && snapshot.active;
+    const data = bound || liveOverview ? snapshot : null;
+    workflowSnapshot.hidden = !data;
+    workflowTechnical.hidden = !data;
+    result.hidden = !data && !requestedSource;
     if (!data) {
-      message.textContent = requestedSource
-        ? 'Čeká na hostitelský koordinátor. Zahájení ani dokončení požadavku zatím není potvrzené.'
-        : 'Aplikace je momentálně nedostupná. Nemáme potvrzení, že probíhá reorganizace.';
+      if (requestedSource) message.textContent = 'Zahájení ani dokončení požadavku zatím není potvrzené.';
+      else renderStatus(fresh);
       result.textContent = 'Stav neověřen';
       return;
     }
@@ -59,11 +97,12 @@
     renderCleanupOutcome();
     for (const row of data.phases) {
       const cells = document.querySelector(`[data-phase="${row.id}"]`).cells;
-      cells[1].textContent = stateLabels[row.state]; cells[1].className = row.state;
+      cells[1].textContent = !fresh && row.state === 'WORK' ? 'Při poslední aktualizaci probíhalo' : stateLabels[row.state];
+      cells[1].className = row.state;
       cells[2].textContent = data.total !== null && ['rename', 'sqlite'].includes(row.id)
         ? `${row.id === 'rename' ? data.rename_completed : data.completed} / ${data.total}` : '';
     }
-    stage.textContent = data.operator_wait === 'manual_snapshot' ? 'Čeká se na ručně ověřený snapshot a potvrzení odpojeného Windows sdílení.'
+    stage.textContent = !fresh ? '' : data.operator_wait === 'manual_snapshot' ? 'Čeká se na ručně ověřený snapshot a potvrzení odpojeného Windows sdílení.'
       : data.waiting_for_operator ? 'Čeká se na vaše výslovné rozhodnutí o prázdných adresářích.'
       : phaseLabels[data.stage] || (!data.active && ['NORMAL','STOP'].includes(data.outcome) ? phaseLabels[data.outcome === 'NORMAL' ? 'normal' : 'stopped'] : null) || phaseLabels[data.current_phase] || 'Průběh a potvrzené změny jsou uvedené níže.';
     document.getElementById('service-technical').textContent = JSON.stringify({stage:data.stage, current_phase:data.current_phase,
@@ -78,7 +117,15 @@
     const phaseName = last && phases.includes(last.phase)
       ? document.querySelector(`[data-phase="${last.phase}"] th`).textContent : 'Ověření průběhu';
     confirmed.textContent = last ? `Poslední potvrzený krok: ${phaseName}. Dokončených operací: ${last.completed}.` : 'Zatím bez potvrzené změny.';
-    if (!data.active && ['NORMAL', 'STOP'].includes(data.outcome)) {
+    if (!fresh && !data.active && ['NORMAL', 'STOP'].includes(data.outcome)) {
+      const completionTime = data.outcome === 'NORMAL' && last?.phase === 'verification' &&
+        Number.isFinite(last.at) && last.at >= 0 && last.at <= data.updated_at
+        ? last.at : data.updated_at;
+      const date = new Date(completionTime * 1000).toLocaleString('cs-CZ', {dateStyle:'medium', timeStyle:'short'});
+      result.textContent = 'Historický výsledek';
+      message.textContent = (data.outcome === 'NORMAL' ? 'Poslední reorganizace byla dokončena'
+        : requestedJob ? 'Příprava požadavku byla zastavena' : 'Poslední reorganizace byla zastavena') + ` ${date}.`;
+    } else if (!data.active && ['NORMAL', 'STOP'].includes(data.outcome)) {
       result.textContent = data.outcome === 'NORMAL' ? 'Reorganizace dokončena' : 'Zastaveno, vyžaduje zásah';
       message.textContent = data.outcome === 'STOP'
         ? (data.stage === 'execution_not_started'
@@ -91,17 +138,17 @@
         message.textContent = 'Reorganizace dokončena. Maximální čas pro dostupnost aplikace vypršel; je nutný zásah správce.';
       }
       if (data.outcome === 'NORMAL' && data.app_ready === true) message.textContent = 'Reorganizace dokončena. Návrat aplikace byl potvrzen hostitelem.';
-      if (data.outcome === 'STOP' && data.error) confirmed.textContent += ` ${data.error.message}`;
-    } else if (!fresh) {
+      if (data.outcome === 'STOP' && typeof data.error?.message === 'string') confirmed.textContent += ` ${data.error.message}`;
+    } else if (!fresh || !data.active) {
       result.textContent = 'Stav neověřen';
-      message.textContent = 'Aktualizace průběhu nejsou potvrzené. Tabulka ukazuje poslední známý stav, nikoli živý běh.';
+      message.textContent = 'Aktualizace průběhu nejsou potvrzené. Tabulka ukazuje poslední známý stav.';
     } else {
       result.textContent = 'Reorganizace knihovny';
       message.textContent = data.waiting_for_operator
         ? (data.operator_wait === 'manual_snapshot' ? 'Připravte snapshot v DSM a potvrďte provozní výluku níže.' : 'Worker čeká na výslovné rozhodnutí o živém návrhu cleanupu níže.')
         : 'Hostitel zpracovává požadavek. Fáze a potvrzené změny jsou uvedeny níže.';
     }
-    if (data.protection_mode === 'manual_one_shot' && !data.active && data.outcome === 'NORMAL') {
+    if (fresh && data.protection_mode === 'manual_one_shot' && !data.active && data.outcome === 'NORMAL') {
       message.textContent += ' Před opětovným připojením Windows zkontrolujte report, SQLite, cílové soubory a dostupnost aplikace.';
     }
   }
@@ -311,54 +358,87 @@
     renderCandidates();
   });
   for (const mode of ['preserve', 'delete', 'stop']) document.getElementById('cleanup-' + mode).addEventListener('click', () => decide(mode));
+  function fetchEvidence(url) {
+    return fetch(url, {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(3000)})
+      .then(response => ({response, receivedAt:performance.now()}));
+  }
+  async function evidence(result, validate) {
+    if (result.status !== 'fulfilled' || !result.value?.response.ok) return null;
+    const {response, receivedAt} = result.value;
+    const date = Date.parse(response.headers.get('date')) / 1000;
+    if (!Number.isFinite(date)) return null;
+    try {
+      const data = await response.json();
+      if (validate(data)) return {data, clock:() => date + (performance.now() - receivedAt) / 1000};
+    } catch (_) { /* A missing or malformed summary cannot establish current activity. */ }
+    return null;
+  }
+  function plannedWindow(data) {
+    return data?.version === 1 && data.kind === 'planned_maintenance' &&
+      Number.isSafeInteger(data.started_at) && Number.isSafeInteger(data.expires_at) &&
+      data.started_at < data.expires_at && data.expires_at - data.started_at <= 86400;
+  }
+  function workflowDestination() {
+    if (!freshProgress() || snapshot.active || snapshot.app_ready !== true) return null;
+    const canonical = sha(snapshot.source_sha256) &&
+      snapshot.result_url === '/reorganization/approval/' + snapshot.source_sha256;
+    if (requestedJob) {
+      // The exact app job reads host evidence bound to its own request before
+      // it can resolve a manifest. Public progress may belong to another job.
+      if ((canonical && snapshot.outcome === 'UNVERIFIED' && snapshot.stage === 'ready') ||
+          (snapshot.outcome === 'STOP' && snapshot.result_url === jobUrl)) return jobUrl;
+    } else if (requestedSource && canonical && (snapshot.outcome === 'NORMAL' ||
+        (snapshot.outcome === 'STOP' && snapshot.stage === 'execution_not_started'))) {
+      return snapshot.result_url;
+    }
+    return null;
+  }
   async function poll() {
     if (polling) return;
     polling = true;
     const epoch = decisionEpoch;
-    const [status, health, control, manual] = await Promise.allSettled([
-      fetch('/_service/progress.json', {cache: 'no-store', signal: AbortSignal.timeout(3000)}),
-      fetch('/_service/app-health', {cache: 'no-store', signal: AbortSignal.timeout(3000)}),
-      fetch('/_service/control/cleanup', {cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(3000)}),
-      fetch('/_service/control/protection', {cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(3000)})
+    const [status, health, planned, control, manual] = await Promise.allSettled([
+      fetchEvidence('/_service/progress.json'),
+      fetch('/_service/app-health', {cache:'no-store', redirect:'error', signal:AbortSignal.timeout(4500)}),
+      requestedSource === null ? fetchEvidence('/_service/maintenance.json') : null,
+      explicitWorkflow && (requestedSource === null || sha(requestedSource))
+        ? fetch('/_service/control/cleanup', {cache:'no-store', credentials:'same-origin', signal:AbortSignal.timeout(3000)}) : null,
+      workflowPage && requestedSource === null
+        ? fetch('/_service/control/protection', {cache:'no-store', credentials:'same-origin', signal:AbortSignal.timeout(3000)}) : null
     ]);
-    reachable = false;
-    if (status.status === 'fulfilled' && status.value.ok) {
-      try {
-        const data = await status.value.json();
-        const date = Date.parse(status.value.headers.get('date')) / 1000;
-        if (valid(data) && Number.isFinite(date)) {
-          snapshot = data; serverTime = date; receivedAt = performance.now(); reachable = true;
-        }
-      } catch (_) { /* Preserve the last confirmed snapshot; do not infer success. */ }
-    }
-    if (control.status === 'fulfilled' && control.value.ok && !submitting && epoch === decisionEpoch) {
+    const [progress, maintenanceWindow] = await Promise.all([evidence(status, valid), evidence(planned, plannedWindow)]);
+    const acceptedProgress = progress && progress.clock() - progress.data.updated_at >= -5;
+    if (acceptedProgress) snapshot = progress.data;
+    progressClock = acceptedProgress ? progress.clock : null;
+    maintenance = maintenanceWindow?.data ?? null;
+    maintenanceClock = maintenanceWindow?.clock ?? null;
+    const checkedHealth = health.status === 'fulfilled' ? health.value : null;
+    const healthCode = checkedHealth?.status;
+    appHealth = healthCode === 200 ? 'available' : [502, 503, 504].includes(healthCode) ? 'unavailable' : 'unknown';
+    if (control.status === 'fulfilled' && control.value?.ok && !submitting && epoch === decisionEpoch) {
       try { await showCleanup(await control.value.json()); }
       catch (_) { disableDecision(true); feedback.textContent = 'Živý cleanup stav není potvrzený.'; }
     } else if (!submitting && epoch === decisionEpoch) { disableDecision(true); }
     if (!protectionSubmitting) {
       try {
-        if (manual.status !== 'fulfilled' || !manual.value.ok) throw Error('manual state unavailable');
+        if (manual.status !== 'fulfilled' || !manual.value?.ok) throw Error('manual state unavailable');
         showProtection(await manual.value.json());
       } catch (_) { protectionPanel.hidden = true; protection = null; }
     }
     render();
-    const canonicalResult = snapshot && sha(snapshot.source_sha256) &&
-      snapshot.result_url === '/reorganization/approval/' + snapshot.source_sha256;
-    const prepared = !requestedSource && snapshot?.stage === 'ready' && canonicalResult;
-    const preparationStopped = !requestedSource && requestedJob && snapshot?.outcome === 'STOP' &&
-      snapshot.result_url === '/reorganization/jobs/' + requestedJob;
-    const executionNotStarted = requestedSource && snapshot?.stage === 'execution_not_started' &&
-      snapshot.outcome === 'STOP' && canonicalResult;
-    if (reachable && snapshot.app_ready === true && health.status === 'fulfilled' && health.value.ok &&
-        snapshot.active === false && ((snapshot.outcome === 'NORMAL' && canonicalResult) || prepared || preparationStopped || executionNotStarted)) {
-      const link = document.getElementById('workflow-result');
-      link.hidden = false; link.querySelector('a').href = snapshot.result_url;
+    const destination = appHealth === 'available' ? (workflowPage ? workflowDestination() : '/') : null;
+    if (destination) {
+      if (workflowPage) {
+        const link = document.getElementById('workflow-result');
+        link.hidden = false; link.querySelector('a').href = destination;
+      }
       clearInterval(pollTimer);
-      location.replace(snapshot.result_url);
+      clearInterval(renderTimer);
+      location.replace(destination);
     }
     polling = false;
   }
   const pollTimer = setInterval(poll, 5000);
+  const renderTimer = setInterval(render, 1000);
   poll();
-  setInterval(render, 1000);
 })();

@@ -28,6 +28,7 @@ koordinátoru přes Unix socket; nemá obecné ovládání hostitele.
 | `/_service/app-health` | `/health` aplikace, timeout 3 s |
 | `/_service/service.js` | `/service/service.js` |
 | `/_service/progress.json` | `/public-status/progress.json`, bez souboru 404 |
+| `/_service/maintenance.json` | `/public-status/maintenance.json`, bez souboru 404 |
 | `/_service/workflow?source=SHA` | Přímo `/service/index.html`, nezávisle na aplikaci |
 | `/_service/control/cleanup` GET/POST | Unix HTTP `/cleanup` na `/run/animedb-control/coordinator.sock` |
 | `/_service/control/protection` GET/POST | Pouze živé jednorázové ruční potvrzení snapshotu/Windows výluky; Unix HTTP `/protection`, limit 64 KiB |
@@ -66,12 +67,12 @@ je před aktivací vypíše.
   se neodkládají do dočasných souborů; tmpfs zůstává 8 MB. Servisní `no-store`
   platí jen pro statické `/_service/` lokace, cache hlavičky aplikace se zachovají.
   `/_service/app-health` pouze ověřuje `/health`.
-- `index.html`, `service.js`: polling JSON/health/cleanup po 5 sekundách, žádné
-  DB/NAS dotazy. Návrat používá hostitelem publikovaný, přesně vázaný
-  `result_url`, `app_ready=true` a úspěšný healthcheck; samotný dostupný backend
-  úspěch reorganizace nepotvrzuje. Připravený manifest se otevře po fázi
-  `ready`; dokončená execution až po `NORMAL`. Přesměrování je nový GET bez
-  opakování POST.
+- `index.html`, `service.js`: veřejný stav a healthcheck po 5 sekundách. Živý
+  cleanup a ruční potvrzení se načítají na stránce workflow. Běžná servisní
+  stránka se po úspěšném healthchecku vrátí na katalog. V detailu execution
+  vyžaduje návrat čerstvý hostitelský stav s `app_ready=true`, úspěšný
+  healthcheck a přesně vázaný `result_url`. Příprava se vrací na svůj job,
+  který si sám ověří vazbu na manifest. Přesměrování používá nový GET.
 - `/cleanup` vrací jen malý stav, počty, identitu a SHA návrhu. Kandidáti a
   CSRF přicházejí samostatným `/cleanup/proposal?sha=SHA` při otevření formuláře
   nebo změně návrhu; celé before_snapshot ani canonical text se nepollují.
@@ -146,13 +147,39 @@ SQLite PASS čeká na dokončení všech akcí. NORMAL čeká na dokončený E7 
 Čekání na cleanup zobrazí živý návrh správci v prohlížeči, pokud je control
 endpoint dostupný. Nedostupný endpoint nezakládá rozhodnutí ani úspěch.
 
-Heartbeat běží jen ve workeru, přibližně každých 5 s, stejně jako polling stránky.
-Jednotlivé syscall/pokusy se nezapisují. JSON se atomicky nahrazuje bez fsync:
-je záměrně obnovitelný pohled, nikoli druhý journal. Po ztrátě aktualizací či
-stáří přes 16 s se zobrazí „Stav neověřen“ a poslední potvrzený stav. Chybějící
-JSON při obyčejném pádu aplikace nehlásí reorganizaci. Staré NORMAL/STOP jsou
-označeny jako poslední běh; starý aktivní záznam není živý běh. Čas se porovnává
-s HTTP Date stejného hostitele, ne s hodinami uživatelova zařízení.
+Heartbeat běží jen při práci, přibližně každých 5 sekund. Průběh E7 vyžaduje
+aktivní záznam starý nejvýše 16 sekund a potvrzený manifest z fáze execution.
+Chybějící, neplatný nebo starý záznam nemůže potvrdit živou reorganizaci.
+V detailu konkrétního požadavku se ukáže poslední známý průběh nebo historické
+NORMAL/STOP. Běžná servisní stránka ověřuje dostupnost přes HTTP 200 na
+`/_service/app-health` a při kontrole nenásleduje přesměrování.
+Při potvrzené nedostupnosti a bez aktuálního důvodu zobrazí neutrální hlášení.
+Platnost průběhu a údržby se vyhodnocuje podle HTTP Date edge.
+
+### Plánovaná odstávka
+
+Při samostatně schválené servisní odstávce zapíše správce se stávajícím
+oprávněním do `$APPDATA_DIR/service` veřejný marker těsně před odstavením
+aplikace. Marker neobsahuje další údaje. Začátek a konec jsou celočíselné
+unixové časy a délka je nejvýše 24 hodin. Příklad pro třicet minut:
+
+```bash
+(
+set -e
+status_dir="${APPDATA_DIR:?}/service"
+started_at="$(date -u +%s)"
+marker="$(mktemp -- "$status_dir/.maintenance.XXXXXXXX")"
+trap 'rm -f -- "$marker"' EXIT
+printf '{"version":1,"kind":"planned_maintenance","started_at":%s,"expires_at":%s}\n' \
+  "$started_at" "$((started_at + 1800))" > "$marker"
+chmod 0644 "$marker"
+mv -fT -- "$marker" "$status_dir/maintenance.json"
+)
+```
+
+Po skončení odstávky správce odstraní `$APPDATA_DIR/service/maintenance.json`.
+Marker platí jen v uvedeném časovém okně. Jeho publikace ani odstranění
+nemění běh aplikace. Nginx čte soubor ze stávajícího RO bindu.
 
 Lokální test používá oddělenou Docker síť, již stažený image, náhodný loopback
 port a Chromium (`ANIMEDB_TEST_SERVICE_EDGE=1`); bez NAS/Nexusu. Náklady

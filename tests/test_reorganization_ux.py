@@ -220,7 +220,8 @@ document.body.dataset.test='PASS';
 }catch(error){document.body.dataset.test=error.message}})();'''
     page=tmp_path/'service.html'
     html=(assets/'index.html').read_text().replace('<script defer src="/_service/service.js"></script>','')
-    page.write_text(html.replace('</body>','<script>'+setup+(assets/'service.js').read_text()+checks+'</script></body>'))
+    workflow = "{const location={pathname:'/_service/workflow',search:'?source='+progress.source_sha256};"
+    page.write_text(html.replace('</body>', '<script>'+setup+workflow+(assets/'service.js').read_text()+'}'+checks+'</script></body>'))
     result=subprocess.run([chromium,'--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--virtual-time-budget=3500','--dump-dom',page.as_uri()],text=True,capture_output=True,timeout=20)
     assert 'data-test="PASS"' in result.stdout,re.findall(r'data-test="[^"]*"',result.stdout)+[result.stderr[-500:]]
 
@@ -268,7 +269,8 @@ window.fetch=async (url,options={})=>{
  }catch(error){document.body.dataset.test=error.message}})();'''
     page=tmp_path/'manual.html'
     html=(assets/'index.html').read_text().replace('<script defer src="/_service/service.js"></script>','')
-    page.write_text(html.replace('</body>','<script>'+setup+(assets/'service.js').read_text()+checks+'</script></body>'))
+    workflow = "{const location={pathname:'/_service/workflow',search:''};"
+    page.write_text(html.replace('</body>', '<script>'+setup+workflow+(assets/'service.js').read_text()+'}'+checks+'</script></body>'))
     result=subprocess.run([chromium,'--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage',
         f'--window-size={width},{height}','--virtual-time-budget=3500','--dump-dom',page.as_uri()],
         text=True,capture_output=True,timeout=20)

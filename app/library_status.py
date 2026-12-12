@@ -1,12 +1,28 @@
-"""Read-only home-page progress for the existing SHA-256 catalog."""
+"""Shared inventory and read-only coverage for the SHA-256 catalog."""
 
 from dataclasses import dataclass
 
-from sqlalchemy import select, text
+from sqlalchemy import func, literal, select, text, union_all
 from sqlalchemy.orm import Session
 
+from .models import ExternalSubtitle, FileHash, UnresolvedExternalSubtitle, Video
 from .target_planner import import_namespace, relative_locator_safe
-from .tools.hash_catalog import FILES, PATHS
+
+
+FILES = FileHash.__table__
+CATALOG = union_all(
+    select(Video.relative_path, literal(1).label("video")),
+    select(ExternalSubtitle.relative_path, literal(0).label("video")),
+    select(UnresolvedExternalSubtitle.relative_path, literal(0).label("video")),
+).subquery()
+PATHS = select(CATALOG.c.relative_path, func.max(CATALOG.c.video).label("video")).group_by(
+    CATALOG.c.relative_path
+).subquery()
+
+
+def eligible_hash_path(path: str) -> bool:
+    return (isinstance(path, str) and relative_locator_safe(path)
+            and "\x00" not in path and not import_namespace(path))
 
 
 @dataclass(frozen=True)
@@ -21,10 +37,12 @@ class HashProgress:
         return 100 * self.videos_done // self.videos_total if self.videos_total else None
 
     @property
+    def complete(self) -> bool:
+        return self.videos_done == self.videos_total and self.subtitles_done == self.subtitles_total
+
+    @property
     def label(self) -> str:
-        if self.videos_done == self.videos_total and self.subtitles_done == self.subtitles_total:
-            return "Hotovo"
-        return "Rozpracováno"
+        return "Hotovo" if self.complete else "Rozpracováno"
 
 
 def hash_progress(session: Session) -> HashProgress | None:
@@ -39,7 +57,7 @@ def hash_progress(session: Session) -> HashProgress | None:
     ).outerjoin(FILES, PATHS.c.relative_path == FILES.c.relative_path))
     videos_done = videos_total = subtitles_done = subtitles_total = 0
     for path, is_video, hashed in paths:
-        if not relative_locator_safe(path) or "\x00" in path or import_namespace(path):
+        if not eligible_hash_path(path):
             continue
         if is_video:
             videos_total += 1
