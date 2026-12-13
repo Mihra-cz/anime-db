@@ -44,8 +44,11 @@ se odvozuje z lokálního katalogu.
 ## V6.5-H2 – ruční autorita úplnosti
 
 H2 přidává volitelnou tabulku `completeness_authorities` v rámci schématu v9.
-Ve schváleném servisním okně pro budoucí nasazení se použije stejný offline
-nástroj a stejné locky jako u D2. Instalace H2 má samostatný přepínač.
+**Na Nexusu je nainstalovaná od 13. 12. 2026** s releasem `bddd37d`; následný
+release `5e9f308` (H2-PERF) ji převzal bez migrace.
+[Produkční checkpoint](../../../docs/PROJECT_STATUS.md#nexus-po-v65-h2-perf--13-12-2026)
+Instalace použila stejný offline nástroj a stejné locky jako D2, se
+samostatným přepínačem:
 
 ```sh
 python -m app.tools.completeness_schema --database /data/anime.db --state-dir /state --migrate-authorities
@@ -56,6 +59,15 @@ Season/Part. Ruční kompletnost ukládá důvod a mění výsledný stav.
 Completeness dál zobrazuje stav automatiky i doložené mezery. Při změně
 identity zůstává řádek uložený a vyžaduje nové potvrzení. Ruční zrušení uchovává
 historický řádek jako neaktivní. Instalace zachovává tabulku a pracovní stavy D2.
+
+### Návrat mezi `5e9f308` a `bddd37d`
+
+Oba releasy tabulku H2 podporují. Běžný návrat podle
+[runbooku aktualizace](RELEASE_UPDATE.md#e-návrat-k-předchozí-verzi)
+proto tabulku `completeness_authorities` neodstraňuje ani nevyžaduje
+`--rollback-authorities`. Rozhodnutí H2 zůstanou aktivní.
+Nepoužívejte `--rollback-authorities` ani `--rollback` jako součást takového
+návratu. Postup níže platí pouze pro skutečně starší image bez podpory H2.
 
 ### Ruční návrat na image `anime-db:v6-da4b282`
 

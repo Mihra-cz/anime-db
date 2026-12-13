@@ -43,7 +43,14 @@ Předem určit a schválit **plný SHA** cílového commitu. Nespouštět update
 - Všechny bloky se spouštějí **na serveru v jedné interaktivní relaci Bash** (nikoli `sh`), postupně: proměnné → socketový předkrok → A → B → C → D. Blok E je jen pro návrat po selhání.
 - Relace běží pod běžným vývojovým účtem. `src/` i `releases/` zůstávají pod tímto účtem; současný mód `src/` `775` není důvodem pro `chown`. Git a příprava releasu běží bez sudo. Docker, změna root-owned override a případné přejmenování adresářů v root-owned projektovém kořeni používají jen jednotlivé cílené `sudo` příkazy. Celou relaci nespouštět přes `sudo -i`.
 - `$PROJECT_ROOT/src` je Git checkout s remote `origin`, jehož aktivní commit je na tomto remote dostupný. Platí to od V6 release; nejstarší archiv z první instalace je export bez `.git`. Pokud `src/` není Git checkout, tento návod nelze použít: STOP.
-- Produkční override obsahuje právě jeden řádek `image: $IMAGE_REPO:v6-<prvních 7 znaků aktivního SHA>`. Jinak se blok C zastaví.
+- Produkční override `compose.v6.yaml` nastavuje `image` přesně u dvou služeb,
+  `services.app.image` a `services.hash-catalog.image`. Obě hodnoty jsou
+  `$IMAGE_REPO:v6-<prvních 7 znaků aktivního SHA>`. Override nesmí obsahovat
+  jinou image referenci. Funkce `override_images` ověřuje skutečnou YAML
+  strukturu, nejen počet výskytů textu. Jiný tvar override znamená STOP.
+  Edge a základní `compose.yaml` se při aktualizaci aplikace nemění.
+- Na hostiteli je nutný systémový PyYAML (`python3-yaml`). Pokud chybí,
+  funkce níže skončí chybou a aktualizace se nezahájí.
 - Bloky A–E běží v závorkách se `set -euo pipefail`. Chyba ukončí jen daný blok, relace i proměnné zůstanou. Další blok spustit jen po výpisu `OK` z předchozího.
 - Za uzavírací `)` nepřidávat `&&` ani `||`, Bash by tím uvnitř bloku vypnul `set -e`.
 
@@ -76,6 +83,143 @@ OLD_TAG="v6-$SHORT_OLD"
 STAGE="$RELEASES/$NEW_TAG"
 ARCHIVE="$RELEASES/$OLD_TAG"
 NEW_IMAGE="$IMAGE_REPO:$NEW_TAG"
+OLD_IMAGE="$IMAGE_REPO:$OLD_TAG"
+```
+
+Ve stejné relaci definovat dvě pomocné funkce. Bloky v závorkách je
+zdědí. Při jakékoli neshodě skončí chybou `STOP`.
+
+```bash
+# override_images SOUBOR OCEKAVANY [NOVY]
+# Se dvěma argumenty pouze ověří, že override nebo jeho schválená kopie
+# nastavuje image právě u app a hash-catalog na OCEKAVANY. Se třetím
+# argumentem změní právě tyto dva řádky na NOVY; jinou část nezmění.
+override_images() {
+  sudo -- /usr/bin/python3 -I -B - "$@" <<'PY'
+import os, sys, tempfile, yaml
+from pathlib import Path
+
+class Loader(yaml.SafeLoader):
+    pass
+
+def tagged(loader, tag, node):
+    # Compose tagy jako !reset jen zachovat; jejich význam se neinterpretuje.
+    if isinstance(node, yaml.ScalarNode):
+        return ("!" + tag, loader.construct_scalar(node))
+    if isinstance(node, yaml.SequenceNode):
+        return ("!" + tag, loader.construct_sequence(node, deep=True))
+    return ("!" + tag, loader.construct_mapping(node, deep=True))
+
+Loader.add_multi_constructor("!", tagged)
+SERVICES = ("app", "hash-catalog")
+
+def split(text):
+    document = yaml.load(text, Loader=Loader)
+    services = document.get("services") if isinstance(document, dict) else None
+    if not isinstance(services, dict):
+        raise SystemExit("STOP: override nema mapu services")
+    images = {name: service["image"] for name, service in services.items()
+              if isinstance(service, dict) and "image" in service}
+    rest = {**document, "services": {
+        name: {key: value for key, value in service.items() if key != "image"}
+        if isinstance(service, dict) else service for name, service in services.items()}}
+    return images, rest
+
+if len(sys.argv) not in (3, 4):
+    raise SystemExit("STOP: pouziti override_images SOUBOR OCEKAVANY [NOVY]")
+path, expected = Path(sys.argv[1]), sys.argv[2]
+new = sys.argv[3] if len(sys.argv) == 4 else None
+text = path.read_text(encoding="utf-8")
+images, rest = split(text)
+if images != dict.fromkeys(SERVICES, expected):
+    raise SystemExit(f"STOP: ocekavano {dict.fromkeys(SERVICES, expected)}, nalezeno {images}")
+if new is None:
+    print("override image OK:", path, expected)
+    raise SystemExit(0)
+
+old_line, new_line = f"    image: {expected}\n", f"    image: {new}\n"
+lines = text.splitlines(keepends=True)
+targets = [index for index, line in enumerate(lines) if line == old_line]
+if len(targets) != len(SERVICES):
+    raise SystemExit("STOP: image reference nemaji ocekavany radkovy tvar")
+for index in targets:
+    lines[index] = new_line
+updated = "".join(lines)
+new_images, new_rest = split(updated)
+if new_images != dict.fromkeys(SERVICES, new) or new_rest != rest:
+    raise SystemExit("STOP: zmena by zasahla jinou cast override")
+st = path.stat()
+fd, name = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
+try:
+    os.fchmod(fd, st.st_mode & 0o777)
+    os.fchown(fd, st.st_uid, st.st_gid)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(updated)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if path.read_text(encoding="utf-8") != text:
+        raise SystemExit("STOP: override se mezitim zmenil")
+    os.replace(name, path)
+    directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    os.fsync(directory)
+    os.close(directory)
+finally:
+    if os.path.exists(name):
+        os.unlink(name)
+print("override image zmenen:", expected, "->", new)
+PY
+}
+
+# root_image OCEKAVANY [NOVY]
+# Ověří, případně změní pouze klíč image v root konfiguraci koordinátoru.
+root_image() {
+  sudo -- /usr/bin/python3 -I -B - "$@" <<'PY'
+import json, os, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, "/usr/local/libexec/anime-db")
+from reorganization_coordinator import load_config, secure_root_path
+
+if len(sys.argv) not in (2, 3):
+    raise SystemExit("STOP: pouziti root_image OCEKAVANY [NOVY]")
+p = Path("/etc/anime-db/reorganization-coordinator.json")
+secure_root_path(p)
+expected = sys.argv[1]
+new = sys.argv[2] if len(sys.argv) == 3 else None
+raw = p.read_text(encoding="utf-8")
+before = json.loads(raw)
+if before.get("image") != expected or load_config(p).image != expected:
+    raise SystemExit(f"STOP: root image neni {expected}")
+if new is None:
+    print("root image OK:", expected)
+    raise SystemExit(0)
+old_text, new_text = f'"image": "{expected}"', f'"image": "{new}"'
+if raw.count(old_text) != 1:
+    raise SystemExit("STOP: root JSON image nema ocekavany tvar")
+updated = raw.replace(old_text, new_text)
+after = json.loads(updated)
+if ({k: v for k, v in before.items() if k != "image"} != {k: v for k, v in after.items() if k != "image"}
+        or after["image"] != new):
+    raise SystemExit("STOP: zmena by zasahla jiny klic root JSON")
+st = p.stat()
+fd, name = tempfile.mkstemp(prefix=p.name + ".", dir=p.parent)
+try:
+    os.fchmod(fd, st.st_mode & 0o777)
+    os.fchown(fd, st.st_uid, st.st_gid)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write(updated)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(name, p)
+    directory = os.open(p.parent, os.O_RDONLY | os.O_DIRECTORY)
+    os.fsync(directory)
+    os.close(directory)
+finally:
+    if os.path.exists(name):
+        os.unlink(name)
+secure_root_path(p)
+print("root image zmenen:", expected, "->", load_config(p).image)
+PY
+}
 ```
 
 Režim `approved` je povinný, pokud instalace používá root konfiguraci nebo B5 drop-in;
@@ -231,6 +375,10 @@ test -d "$MEDIA_DIR"
 test ! -e "$STAGE"
 test ! -e "$ARCHIVE"
 test -z "$(git -C "$SRC" status --porcelain)"
+override_images "$OVERRIDE" "$OLD_IMAGE"
+if test "$DEPLOY_MODE" = approved; then
+  root_image "$OLD_IMAGE"
+fi
 
 sudo -- /usr/bin/docker compose --project-directory "$STACK_DIR" --env-file "$STACK_DIR/.env" -p anime-db -f "$BASE_COMPOSE" -f "$EDGE_COMPOSE" -f "$OVERRIDE" config -q
 sudo -- /usr/bin/docker compose --project-directory "$STACK_DIR" --env-file "$STACK_DIR/.env" -p anime-db -f "$BASE_COMPOSE" -f "$EDGE_COMPOSE" -f "$OVERRIDE" ps
@@ -337,47 +485,26 @@ test "$(git -C "$SRC" rev-parse HEAD)" = "$OLD_SHA"
 test "$(git -C "$STAGE" rev-parse HEAD)" = "$NEW_SHA"
 test ! -e "$ARCHIVE"
 
-# Ověřit jediný očekávaný image tag v produkčním override.
-# Pokud override neobsahuje právě starý image, STOP.
-python3 - "$OVERRIDE" "$IMAGE_REPO:$OLD_TAG" "$NEW_IMAGE" <<'PY'
-from pathlib import Path
-import sys
-p = Path(sys.argv[1])
-old, new = sys.argv[2:]
-data = p.read_text(encoding="utf-8")
-old_line, new_line = f"image: {old}", f"image: {new}"
-if data.count(old_line) != 1:
-    raise SystemExit("STOP: produkcni override nema presne ocekavany image tag")
-print("Image tag pripraven pro zmenu:", old, "->", new)
-PY
+# Override musí mít starý image právě u app a hash-catalog; jinak STOP.
+override_images "$OVERRIDE" "$OLD_IMAGE"
+if test "$DEPLOY_MODE" = approved; then
+  root_image "$OLD_IMAGE"
+fi
+sudo -- /usr/bin/docker image inspect "$NEW_IMAGE" --format '{{.Id}}'
+sudo -- /usr/bin/docker image inspect "$OLD_IMAGE" --format '{{.Id}}'
 
 # Stary zdrojovy checkout zustane archivovany.
 sudo mv -T "$SRC" "$ARCHIVE"
 sudo mv -T "$STAGE" "$SRC"
 test "$(git -C "$SRC" rev-parse HEAD)" = "$NEW_SHA"
+test "$(git -C "$ARCHIVE" rev-parse HEAD)" = "$OLD_SHA"
 
-sudo python3 - "$OVERRIDE" "$IMAGE_REPO:$OLD_TAG" "$NEW_IMAGE" <<'PY'
-from pathlib import Path
-import os
-import sys
-import tempfile
-p = Path(sys.argv[1])
-old, new = sys.argv[2:]
-data = p.read_text(encoding="utf-8")
-old_line, new_line = f"image: {old}", f"image: {new}"
-if data.count(old_line) != 1:
-    raise SystemExit("STOP: zmenil se obsah produkcniho override")
-updated = data.replace(old_line, new_line)
-fd, name = tempfile.mkstemp(prefix=p.name + ".", dir=p.parent)
-try:
-    os.fchmod(fd, p.stat().st_mode & 0o777)
-    with os.fdopen(fd, "w", encoding="utf-8") as stream:
-        stream.write(updated)
-    os.replace(name, p)
-finally:
-    if os.path.exists(name):
-        os.unlink(name)
-PY
+# Změní právě services.app.image a services.hash-catalog.image.
+override_images "$OVERRIDE" "$OLD_IMAGE" "$NEW_IMAGE"
+override_images "$OVERRIDE" "$NEW_IMAGE"
+if test "$DEPLOY_MODE" = approved; then
+  root_image "$OLD_IMAGE" "$NEW_IMAGE"
+fi
 
 echo "BLOK C1: zdroje a override pripraveny; aplikace jeste nebyla recreatovana"
 )
@@ -385,12 +512,12 @@ echo "BLOK C1: zdroje a override pripraveny; aplikace jeste nebyla recreatovana"
 
 Coordinator během C2 zůstává odstavený; po release se sám nespouští.
 
-V režimu `approved` před následujícím C2 provést níže uvedené
-[schválení snapshotu](#schválený-vstup-koordinátoru) a v této stejné relaci
-nastavit `REVIEWED_GENERATION` na právě schválenou generaci. Před aktivací také
-cíleně aktualizovat root-owned coordinator image na tentýž `NEW_IMAGE` a
-revidovat související změny jeho konfigurace. Tím se nevytváří druhý ručně
-udržovaný stack; generace se vždy vyrábí z původních tří vstupů.
+C1 v režimu `approved` mění v root konfiguraci koordinátoru pouze klíč
+`image` na tentýž `NEW_IMAGE`. Případné další změny jeho konfigurace se
+revidují samostatně. Před následujícím C2 provést níže uvedené
+[schválení snapshotu](#schválený-vstup-koordinátoru) s `EXPECTED_IMAGE="$NEW_IMAGE"`.
+Tím se nevytváří druhý ručně udržovaný stack; generace se vždy vyrábí
+z původních tří vstupů.
 
 ```bash
 (
@@ -435,6 +562,7 @@ sudo -- /usr/bin/docker logs --tail 35 "$APP_CONTAINER"
 sudo -- /usr/bin/docker inspect --format '{{range .Mounts}}{{println .Destination .RW}}{{end}}' "$APP_CONTAINER"
 test "$(git -C "$SRC" rev-parse HEAD)" = "$NEW_SHA"
 test "$(sudo -- /usr/bin/docker inspect --format '{{.Config.Image}} {{.State.Status}}' "$APP_CONTAINER")" = "$NEW_IMAGE running"
+override_images "$OVERRIDE" "$NEW_IMAGE"
 echo "BLOK D: OK"
 )
 ```
@@ -454,25 +582,36 @@ starý archiv. Při částečném C1 nebo jiné topologii STOP a ruční inventu
 (
 set -euo pipefail
 
-OLD_IMAGE="$IMAGE_REPO:$OLD_TAG"
+case "$(systemctl show anime-db.service -p ActiveState --value)" in
+  inactive|failed) ;;
+  *) echo "STOP: anime-db.service neni zastavena"; exit 1 ;;
+esac
 sudo -- /usr/bin/docker image inspect "$OLD_IMAGE" --format '{{.Id}}'
 test "$(git -C "$SRC" rev-parse HEAD)" = "$NEW_SHA"
 test "$(git -C "$ARCHIVE" rev-parse HEAD)" = "$OLD_SHA"
 test ! -e "$STAGE"
-test "$(grep -cF "image: $NEW_IMAGE" "$OVERRIDE")" = 1
+override_images "$OVERRIDE" "$NEW_IMAGE"
+if test "$DEPLOY_MODE" = approved; then
+  root_image "$NEW_IMAGE"
+fi
 
 sudo mv -T "$SRC" "$STAGE"
 sudo mv -T "$ARCHIVE" "$SRC"
-sudo sed -i "s|image: $NEW_IMAGE|image: $OLD_IMAGE|" "$OVERRIDE"
+test "$(git -C "$SRC" rev-parse HEAD)" = "$OLD_SHA"
+override_images "$OVERRIDE" "$NEW_IMAGE" "$OLD_IMAGE"
+override_images "$OVERRIDE" "$OLD_IMAGE"
+if test "$DEPLOY_MODE" = approved; then
+  root_image "$NEW_IMAGE" "$OLD_IMAGE"
+fi
 
-echo "NAVRAT E1: puvodni src a image obnoveny; zatim zadny start"
+echo "NAVRAT E1: puvodni src, obe image reference a root image obnoveny; zatim zadny start"
 )
 ```
 
-V `approved` režimu nyní aktualizovat root JSON image na `OLD_IMAGE` (odvozený
-z `IMAGE_REPO:OLD_TAG`) a zkontrolovat socket GID. Pro obnovené aktivní `src/`,
-override a **současné** `.env` znovu provést
-[stage/review/approve](#schválený-vstup-koordinátoru). Neobnovovat staré `.env`
+Blok E1 v `approved` režimu vrací také root JSON image na `OLD_IMAGE`.
+Zkontrolujte socket GID. Pro obnovené aktivní `src/`, override a **současné**
+`.env` znovu proveďte [stage/review/approve](#schválený-vstup-koordinátoru)
+s `EXPECTED_IMAGE="$OLD_IMAGE"`. Neobnovovat staré `.env`
 bez `ANIMEDB_CONTROL_GID`, claims ani DB. Starou generaci nevybírat naslepo:
 archiv/vrácené `src/` musí odpovídat schváleným SHA i source inode. Coordinator
 zůstává zastavený. Teprve potom pokračovat:
@@ -480,7 +619,6 @@ zůstává zastavený. Teprve potom pokračovat:
 ```bash
 (
 set -euo pipefail
-OLD_IMAGE="$IMAGE_REPO:$OLD_TAG"
 EDGE_COMPOSE="$SRC/deploy/nexus/service-edge/compose.edge.yaml"
 if test "$DEPLOY_MODE" = approved; then
   sudo -- /usr/bin/python3 /usr/local/libexec/anime-db/reorganization_autostart.py start
@@ -532,10 +670,28 @@ sudo python3 /usr/local/libexec/anime-db/reorganization_deployment.py stage \
   --approved-root /var/lib/anime-db/approved-v6
 ```
 
-Zapsat výstupní `generation` jako `REVIEWED_GENERATION`. Správce zkontroluje
+Zapsat výstupní `generation` jako `REVIEWED_GENERATION` (absolutní cesta)
+a `reviewed_sha256` jako `REVIEWED_DEPLOYMENT_SHA`. Správce zkontroluje
 tři odvozené kopie `compose.1.yaml`, `compose.2.yaml`, `compose.3.yaml`, `.env`,
-image, původní SHA, descriptorové bind kotvy a složenou konfiguraci proti schválenému releasu. Pouze sources pod nedůvěryhodnými předky se deterministicky přepíší na root-private kotvy; původní tři vstupy se needitují. Potom teprve
-schválí výstupní přesný manifest SHA jako `REVIEWED_DEPLOYMENT_SHA`:
+image, původní SHA, descriptorové bind kotvy a složenou konfiguraci proti schválenému releasu. Pouze sources pod nedůvěryhodnými předky se deterministicky přepíší na root-private kotvy; původní tři vstupy se needitují.
+
+Před schválením ověřit image v odvozené kopii override i v root konfiguraci.
+`EXPECTED_IMAGE` je `NEW_IMAGE` při aktualizaci a `OLD_IMAGE` při návratu E:
+
+```bash
+(
+set -euo pipefail
+: "${EXPECTED_IMAGE:?Nastav NEW_IMAGE nebo OLD_IMAGE}"
+: "${REVIEWED_GENERATION:?Nastav absolutni cestu generace}"
+: "${REVIEWED_DEPLOYMENT_SHA:?Nastav reviewed_sha256 ze stage}"
+override_images "$REVIEWED_GENERATION/compose.3.yaml" "$EXPECTED_IMAGE"
+root_image "$EXPECTED_IMAGE"
+test "$(sudo sha256sum "$REVIEWED_GENERATION/deployment.json" | cut -d' ' -f1)" = "$REVIEWED_DEPLOYMENT_SHA"
+echo "REVIEW IMAGE: OK"
+)
+```
+
+Teprve potom schválit výstupní přesný manifest SHA:
 
 ```bash
 sudo python3 /usr/local/libexec/anime-db/reorganization_deployment.py approve \

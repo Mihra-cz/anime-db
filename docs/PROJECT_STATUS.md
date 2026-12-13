@@ -59,9 +59,51 @@ vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
 `e8b0a9b` s webovým hotfixem dokládá
 [produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
+### Nexus po V6.5-H2-PERF — 13. 12. 2026
+
+Stav podle produkčního reportu k nasazení H2-PERF. H2 bylo nasazeno téhož
+dne jako release `bddd37d` a H2-PERF jej nahradilo bez migrace databáze.
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Commit [5e9f308e92e319a82c1397de90250459fb33725a](https://github.com/Mihra-cz/anime-db/commit/5e9f308e92e319a82c1397de90250459fb33725a), image `anime-db:v6-5e9f308` (`sha256:1da1f4536c538d029a8d6587a83ea3944f0f75e0d73f6ad9e582d90e12a485ec`), Approved V2 `generation-0bec2f08f34aaa9124ab7f1f` s manifestem `edf34b2fe3aa35bd45ffd3aa327003c0561d384c7c2e68fa233ff42f55ad7657`. |
+| Předchozí release | Commit [bddd37d3deae97bf2aa312cf79b6d77d3214c1fc](https://github.com/Mihra-cz/anime-db/commit/bddd37d3deae97bf2aa312cf79b6d77d3214c1fc), image `anime-db:v6-bddd37d`. Návrat mezi `5e9f308` a `bddd37d` nevyžaduje rollback tabulky H2. |
+| SQLite | Schema v9, integrita OK, 0 porušení FK. Bez migrace; živá DB zůstala bajtově shodná. |
+| Provoz | Guard NORMAL, NAS CIFS read-only, RW mount knihovny odpojený, koordinátor neaktivní. |
+| SHA-256 | Katalog 5 737 / 5 737. Hash worker i timer neaktivní, timer `disabled`. |
+| Web a monitoring | `/`, `/health` a `/completeness` vrátily HTTP 200. NexusSTAT po restartu hlásí `ANIMEDB OK`. |
+| Completeness | Rozhodnutí H2 u HERO zůstalo zachované: 1 aktivní řádek `completeness_authorities`, 0 řádků `completeness_decisions`. |
+
+**Ruční autorita úplnosti H2.** Uživatel může potvrdit, že konkrétní
+doplňková položka se započítává do počtu epizod provideru. Nezávisle může
+ručně označit část za kompletní s uloženým důvodem. Obě rozhodnutí lze
+zrušit a zrušené zůstává jako neaktivní historický řádek. Člověk má
+přednost před automatikou; Completeness dál ukazuje i automatický stav
+a doložené mezery. Rozhodnutí je vázané na identitu nadřazené části a
+předmětu. Po změně identity zůstává uložené, ale je zastaralé a vyžaduje
+nové potvrzení. Tabulka `completeness_authorities` je volitelné rozšíření
+schématu v9. H2 nemění soubory na NAS, cesty videí, hierarchii ani metadata
+provideru. [Offline instalace a návrat](../deploy/nexus/docs/COMPLETENESS_DECISIONS.md#v65-h2--ruční-autorita-úplnosti)
+
+**Produkčně ověřený případ.** High School DxD HERO (CatalogTitle 60) se
+Special Episode 0 (CatalogTitle 299, Video 834) má 12/12 standardních
+epizod, 1/1 potvrzený doplněk, pokrytí metadat 13/13 a stav Kompletní.
+
+**H2-PERF.** Zápisy H2 a D2 už nevolají `ordinary_scan_admission()`.
+`write_session` používá prostou SQLite transakci a sdílenou
+`writer_admission(engine)`. V produkci zápisy chrání `runtime.lock`,
+který drží běžící aplikace, a životní cyklus koordinátoru, jenž před
+údržbou zastaví aplikaci. Se skutečně nakonfigurovanou maintenance bránou
+se přidává sdílený writer lease. Úplná kontrola V6 guardu zůstává při
+startu aplikace a v reorganizaci; guard ani journal se nezměnily.
+Syntetické x86 měření při 300 akcích: POST 0,823 s před změnou a 0,054 s po ní.
+Produkční ARM64 POST měřen nebyl.
+
 ### Nexus po V6.5-F4 a servisní stránce — 12. 12. 2026
 
-Stav podle závěrečného produkčního reportu k nasazení F4 a servisní stránky.
+Historický stav podle závěrečného produkčního reportu k nasazení F4
+a servisní stránky. Aktuální release uvádí
+[checkpoint H2-PERF](#nexus-po-v65-h2-perf--13-12-2026).
 
 | Oblast | Ověřený stav |
 | --- | --- |
@@ -1466,6 +1508,11 @@ Kontrolní opory: [performance invariants](../tests/test_performance_invariants.
 
 ## Současná omezení a nevyřešené oblasti
 
+- Completeness: nesoulad 24 nekompletních položek a 6 chybějících epizod
+  nahlášený uživatelem není vysvětlen. Šablona zobrazuje `result.missing.total`
+  jako počet nekompletních částí. Žádný z obou počtů není nezávisle ověřeným
+  produkčním součtem; nález čeká na read-only diagnózu V6.5-H.
+  [ROADMAP](ROADMAP.md#v65-h--ostatní-odložené-položky)
 - AniList search/fetch a cover cache fungují, ale provider `fetch_relations`
   a samostatné `fetch_artwork` jsou neimplementovaná rozhraní. Neexistuje
   automatické propojení celé franchise podle provider relations.

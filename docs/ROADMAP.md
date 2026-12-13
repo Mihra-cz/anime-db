@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | A, C, D a F1–F3 dokončeny, F4 a servisní stránka H nasazeny. E plánováno, B/G a zbývající H otevřené. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A, C, D a F1–F3 dokončeny, F4, servisní stránka H a H2 s H2-PERF nasazeny. E plánováno, B/G a zbývající H otevřené. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -152,6 +152,11 @@ neposkytuje autoritu pro očekávaný rozsah.
   **Sháním** nebo **Nebudu shánět**. Volba **Bez rozhodnutí** pracovní stav
   ruší. Mám / čeká na import je jediný stav pro soubor mimo aktivní knihovnu.
   Pracovní rozhodnutí nemění očekávané ani dostupné počty ani automatický stav.
+- Ruční autorita úplnosti (H2) má dvě nezávislé, odvolatelné podoby:
+  potvrzení, že konkrétní doplňková položka se započítává do počtu epizod
+  provideru, a ruční označení části za kompletní s uloženým důvodem. Člověk
+  má přednost před automatikou. Při změně příslušné identity se rozhodnutí
+  stává zastaralým a vyžaduje nové potvrzení.
 - Pro celou kolekci lze samostatně uložit nebo zrušit **Nebavilo / nebudu
   shánět**. Toto rozhodnutí využije V7.5 při vyřazování kolekce a jejích
   pokračování z aktivního seznamu k získání.
@@ -591,6 +596,41 @@ během odstávky a HTTP 200 po obnovení aplikace. Zobrazení plánované údrž
 novou stránkou při skutečné odstávce zatím nebylo produkčně ověřeno.
 [Provozní dokumentace servisní stránky](../deploy/nexus/service-edge/README.md)
 
+**V6.5-H2 – ruční autorita úplnosti – dokončena a nasazena 13. 12. 2026.**
+Commit [bddd37d](https://github.com/Mihra-cz/anime-db/commit/bddd37d3deae97bf2aa312cf79b6d77d3214c1fc)
+přidal potvrzení započítání doplňkové položky do počtu provideru a ruční
+označení části za kompletní s důvodem. Obě rozhodnutí lze zrušit; historie
+zůstává jako neaktivní řádek. Data jsou v samostatné tabulce
+`completeness_authorities` ve schématu v9. H2 nemění soubory na NAS, cesty
+videí, hierarchii ani metadata provideru. Produkčně ověřený případ je
+High School DxD HERO se Special Episode 0: 12/12 standardních epizod,
+1/1 potvrzený doplněk a stav Kompletní.
+[Offline instalace a návrat](../deploy/nexus/docs/COMPLETENESS_DECISIONS.md#v65-h2--ruční-autorita-úplnosti)
+
+**V6.5-H2-PERF – dokončena a nasazena 13. 12. 2026.** Commit
+[5e9f308](https://github.com/Mihra-cz/anime-db/commit/5e9f308e92e319a82c1397de90250459fb33725a)
+oddělil běžné SQLite zápisy H2/D2 od V6 guardu. Zápis používá prostou
+transakci a sdílenou `writer_admission`. V produkci zápisy koordinuje
+`runtime.lock`, který drží běžící aplikace, a životní cyklus koordinátoru.
+Úplná kontrola V6 guardu zůstává při startu aplikace a v reorganizaci.
+Guard ani journal se nezměnily. Syntetické x86 měření při 300 akcích
+ukázalo POST 0,823 s před změnou a 0,054 s po ní. Produkční ARM64 POST
+měřen nebyl. [Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-h2-perf--13-12-2026)
+
+**Architektonické pravidlo.** Sdílet existující mechanismy tam, kde odpovídají
+účelu. Nevytvářet kopie funkcí lišící se jen parametry ani jednu univerzální
+funkci se zbytečnými kontrolami pro nesouvisející operace. V6 guard patří
+reorganizaci a jeho relevantní části může využít V7 import. Běžná uživatelská
+SQLite rozhodnutí nepotřebují ověřovat historii V6. Skutečné DB invarianty,
+transakce a koordinace údržby zůstávají; nový framework nevzniká.
+
+**Otevřený datový nález Completeness.** Uživatel hlásí 24 nekompletních
+položek a 6 chybějících epizod. Nesoulad zatím není vysvětlen. Šablona
+používá `result.missing.total` jako počet nekompletních částí, nikoli součet
+chybějících epizod. Pokud oba údaje pokrývají stejná data, 24 nekompletních
+částí znamená alespoň 24 chybějících epizod. Žádný z obou počtů není nezávisle
+ověřeným produkčním součtem. Uzavření vyžaduje samostatnou read-only diagnózu.
+
 **Historické datové nálezy a pracovní rozhodnutí zůstávají otevřené.**
 Nejprve ověřit doložené datové nesoulady v Completeness. Zbývá prověřit
 platnost pracovních rozhodnutí při nevýznamné obnově metadat nebo přidání sezóny.
@@ -605,7 +645,9 @@ workflow a budoucí úplnost knihovny mají oddělený význam.
 
 ### Pořadí navazující práce
 
-Následuje ověření historických datových nálezů H → plánovaný CSV export E →
+H2 a H2-PERF jsou dokončené. Následuje samostatná read-only diagnóza V6.5-H,
+nejprve nesouladu 24 nekompletních položek a 6 chybějících epizod, poté
+ověření historických datových nálezů H → plánovaný CSV export E →
 zbývající pracovní rozhodnutí H → přehodnocení workflow B a další konsolidace
 testů G → příprava V7 (P2C, scanner routing a importní kontrakt). V7.5 řeší
 nová pokračování a Release Tracking.
