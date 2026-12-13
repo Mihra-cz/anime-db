@@ -19,7 +19,6 @@ from .completeness_decisions import (
 from .maintenance import MaintenanceStopped, writer_admission
 from .metadata.link_lifecycle import active_primary_external_link_clause
 from .models import CatalogCollection, CatalogTitle
-from .target_execution_guard import ordinary_scan_admission
 
 
 EPISODES_PER_PAGE = 50
@@ -77,7 +76,7 @@ def _require_same_origin(request: Request) -> None:
         raise HTTPException(403, "Požadavek musí pocházet ze stejného webu.") from exc
 
 
-def install_completeness_routes(app, templates, sessions, engine, library, preference):
+def install_completeness_routes(app, templates, sessions, engine, preference):
     def load_row(session, request, title_id):
         # SQLite integer keys are signed 64-bit, including invalid URL inputs.
         if not 1 <= title_id < 2**63:
@@ -91,7 +90,9 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
     def write_session(request, installed=decisions_installed):
         _require_same_origin(request)
         try:
-            with ordinary_scan_admission(engine, library), writer_admission(engine), sessions.begin() as session:
+            # Only SQLite rows change. Production exclusion of V6/V7 file work is the
+            # runtime.lock this app process holds; a configured gate adds its lease.
+            with writer_admission(engine), sessions.begin() as session:
                 if not installed(session):
                     raise HTTPException(503, "Úložiště rozhodnutí čeká na offline migraci.")
                 yield session

@@ -1158,9 +1158,7 @@ def create_app(settings: Settings | None = None, *, maintenance=None) -> FastAPI
     install_naming_review_routes(app, templates, sessions, safe_local_redirect_target, local_redirect_response)
     install_layout_review_routes(app, templates, sessions, safe_local_redirect_target, local_redirect_response)
     install_reorganization_routes(app, templates, settings)
-    install_completeness_routes(
-        app, templates, sessions, engine, settings.anime_path, get_preferred_title_language,
-    )
+    install_completeness_routes(app, templates, sessions, engine, get_preferred_title_language)
     app.mount("/static", StaticFiles(directory=PACKAGE_DIR / "static"), name="static")
     with ordinary_scan_admission(engine, settings.anime_path), writer_admission(engine):
         settings.metadata_artwork_directory.mkdir(parents=True, exist_ok=True)
