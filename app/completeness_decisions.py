@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 import json
 
 from sqlalchemy import (
@@ -12,6 +13,7 @@ from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from .database import Base
+from .hierarchy_types import MAIN_CONTENT_PART_TYPES, SUPPLEMENTARY_PART_TYPES
 from .metadata.link_lifecycle import confirmed_primary_external_link
 from .models import CatalogCollection, CatalogTitle
 
@@ -164,6 +166,15 @@ def revoke_authority(session: Session, *, decision_id: int, owner: tuple[int, in
     ).values(active=False))
 
 
+def retire_title_authorities(session: Session, title: CatalogTitle) -> None:
+    if title.catalog_collection_id is not None and authorities_installed(session):
+        session.execute(update(AUTHORITIES).where(
+            AUTHORITIES.c.collection_id == title.catalog_collection_id,
+            AUTHORITIES.c.title_id == title.id,
+            AUTHORITIES.c.active,
+        ).values(active=False))
+
+
 def _timestamp(value):
     return value.isoformat() if value is not None else None
 
@@ -181,6 +192,8 @@ def collection_authority(collection: CatalogCollection) -> str:
     identity = _collection_identity(collection)
     members = []
     for title in sorted(collection.titles, key=lambda member: member.id):
+        if title.effective_part_type not in MAIN_CONTENT_PART_TYPES:
+            continue
         link = confirmed_primary_external_link(title)
         members.append({
             "title_id": title.id,
@@ -193,6 +206,20 @@ def collection_authority(collection: CatalogCollection) -> str:
         })
     identity["members"] = members
     return json.dumps(identity, sort_keys=True, separators=(",", ":"))
+
+
+def _collection_authority_matches(stored: str, current: str) -> bool:
+    if stored == current:
+        return True
+    try:
+        snapshot = json.loads(stored)
+        snapshot["members"] = [
+            member for member in snapshot["members"]
+            if member["part_type"] not in SUPPLEMENTARY_PART_TYPES
+        ]
+    except (ValueError, KeyError, TypeError):
+        return False
+    return json.dumps(snapshot, sort_keys=True, separators=(",", ":")) == current
 
 
 def episode_authority(title: CatalogTitle, expected: int) -> str:
@@ -234,6 +261,24 @@ def decisions_installed(session: Session) -> bool:
     return _installed(session, DECISIONS.name)
 
 
+def carry_episode_decisions(
+    session: Session, title: CatalogTitle, expected: int, updated_at: datetime,
+) -> None:
+    """Keep decisions for the exact prior snapshot during a cosmetic refresh."""
+    if title.catalog_collection_id is None or not decisions_installed(session):
+        return
+    previous = episode_authority(title, expected)
+    snapshot = json.loads(previous)
+    # SQLite stores DateTime without a timezone.
+    snapshot["metadata_updated_at"] = _timestamp(updated_at.replace(tzinfo=None))
+    current = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+    session.execute(update(DECISIONS).where(
+        DECISIONS.c.collection_id == title.catalog_collection_id,
+        DECISIONS.c.title_id == title.id,
+        DECISIONS.c.authority == previous,
+    ).values(authority=current))
+
+
 def load_collection_decisions(
     session: Session, authorities: dict[int, str],
 ) -> dict[int, str]:
@@ -247,7 +292,7 @@ def load_collection_decisions(
     ))
     return {
         collection_id: state for collection_id, authority, state in rows
-        if authorities[collection_id] == authority
+        if _collection_authority_matches(authority, authorities[collection_id])
     }
 
 
@@ -271,11 +316,20 @@ def save_decision(
 ) -> None:
     key = dict(collection_id=collection_id, title_id=title_id,
                episode_number=episode_number, authority=authority)
+    scope = (
+        DECISIONS.c.collection_id == collection_id,
+        DECISIONS.c.title_id == title_id,
+        DECISIONS.c.episode_number == episode_number,
+    )
     if state != "undecided":
         session.execute(insert(DECISIONS).values(**key, state=state).on_conflict_do_update(
             index_elements=list(DECISIONS.primary_key.columns), set_={"state": state},
         ))
     else:
-        session.execute(delete(DECISIONS).where(
-            *(DECISIONS.c[column] == value for column, value in key.items()),
-        ))
+        matching = [authority]
+        if title_id == 0:
+            matching = [
+                stored for stored in session.scalars(select(DECISIONS.c.authority).where(*scope))
+                if _collection_authority_matches(stored, authority)
+            ]
+        session.execute(delete(DECISIONS).where(*scope, DECISIONS.c.authority.in_(matching)))

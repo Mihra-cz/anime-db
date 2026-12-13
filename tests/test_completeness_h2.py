@@ -1,11 +1,15 @@
+from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 from sqlalchemy import select
 
+from app.metadata.service import confirm_anilist_candidate, refresh_title_metadata, unlink_title_metadata
 from app.models import CatalogTitle, Video, utc_now
-from test_completeness import add_video, make_title
+from test_completeness import NOW, add_video, make_title, page
 from test_completeness_d2 import docket, get_editor, install, save_episode
+from test_metadata_service import Provider, data
 
 
 def install_h2(sessions):
@@ -177,6 +181,133 @@ def test_meaningful_changes_require_new_confirmation(docket, change):
         current_choice, = stale.coverage_choices
         assert submit(client, stale, "cover", supplementary=current_choice.authority).status_code == 303
         assert len(displayed(client, parent_id).coverage) == 1
+
+
+def test_reconfirming_same_active_link_keeps_existing_decisions(docket):
+    _, client, sessions = docket
+    install(sessions)
+    install_h2(sessions)
+    parent_id, _, _ = hero_fixture(sessions, numbers=(1, 3))
+    before = displayed(client, parent_id)
+    choice, = before.coverage_choices
+    assert submit(client, before, "cover", supplementary=choice.authority).status_code == 303
+    assert submit(client, before, "manual", reason="Ověřeno").status_code == 303
+    assert save_episode(client, parent_id, before.authority, 2, "seeking").status_code == 303
+    decision_url = f"/completeness/collections/{before.collection_id}/decision"
+    assert client.post(decision_url, data={
+        "state": "not_interested", "authority": before.collection_authority,
+    }, follow_redirects=False).status_code == 303
+    saved = displayed(client, parent_id)
+
+    with sessions.begin() as session:
+        title = session.get(CatalogTitle, parent_id)
+        link = confirm_anilist_candidate(
+            session, title, "97767", Provider({"97767": data("97767", episodes=13)}),
+            now=NOW + timedelta(days=1),
+        )
+        assert link.external_id == "97767"
+    row = displayed(client, parent_id)
+    assert row.authority_token == saved.authority_token
+    assert row.manual_reason == "Ověřeno"
+    assert tuple(item.id for item in row.coverage) == tuple(item.id for item in saved.coverage)
+    assert get_editor(client, parent_id)["decisions"] == {2: "seeking"}
+    assert page(client).context["collection_decisions"] == {before.collection_id: "not_interested"}
+
+
+@pytest.mark.parametrize("transition", ["switch", "unlink", "reconfirm_format", "reconfirm_count"])
+def test_changed_link_or_reconfirmed_range_cannot_inherit_old_authority(docket, transition):
+    _, client, sessions = docket
+    install(sessions)
+    install_h2(sessions)
+    with sessions.begin() as session:
+        title = make_title(session, season=1, expected=13, external_id="97767")
+        session.add_all(add_video(title, f"S01E{number:02d}.mkv", number) for number in (1, 2))
+        title.metadata_record.metadata_updated_at = NOW
+        session.flush()
+        parent_id = title.id
+    before = displayed(client, parent_id)
+    assert save_episode(client, parent_id, before.authority, 3, "seeking").status_code == 303
+    assert submit(client, before, "manual", reason="Stará autorita").status_code == 303
+    assert client.post(f"/completeness/collections/{before.collection_id}/decision", data={
+        "state": "not_interested", "authority": before.collection_authority,
+    }, follow_redirects=False).status_code == 303
+    provider = Provider({
+        "97767": data("97767", episodes=13), "202": data("202", episodes=13),
+    })
+    with sessions.begin() as session:
+        title = session.get(CatalogTitle, parent_id)
+        if transition == "switch":
+            confirm_anilist_candidate(session, title, "202", provider, now=NOW)
+        elif transition == "unlink":
+            unlink_title_metadata(session, title)
+        elif transition == "reconfirm_format":
+            provider.titles["97767"] = replace(provider.titles["97767"], format="ONA")
+        else:
+            provider.titles["97767"] = replace(provider.titles["97767"], episode_count=14)
+    with sessions.begin() as session:
+        title = session.get(CatalogTitle, parent_id)
+        confirm_anilist_candidate(session, title, "97767", provider, now=NOW)
+    row = displayed(client, parent_id)
+    assert row.manual_reason is None and row.status == "incomplete", row.review
+    assert get_editor(client, parent_id)["decisions"] == {}
+    assert page(client).context["collection_decisions"] == {}
+    assert submit(client, before, "manual", reason="Stará stránka").status_code == 409
+
+
+def test_returning_provider_count_requires_new_h2_confirmation(docket):
+    _, client, sessions = docket
+    install(sessions)
+    install_h2(sessions)
+    with sessions.begin() as session:
+        title = make_title(session, season=1, expected=4, external_id="97767")
+        title.metadata_record.metadata_updated_at = NOW
+        special = make_title(session, name="Explicit Special", collection=title.collection,
+                             season=1, kind="special", confirmed=False)
+        special.relative_root_path += "/Special"
+        bonus = add_video(special, "Special.mkv")
+        bonus.file_type = "special"
+        other = make_title(session, name="Independent Season", collection=title.collection, season=3,
+                           expected=2, external_id="303")
+        session.add_all([
+            add_video(title, "S01E01.mkv", 1), add_video(title, "S01E02.mkv", 2),
+            bonus, add_video(other, "S03E01.mkv", 1),
+        ])
+        session.flush()
+        parent_id, other_id = title.id, other.id
+    before = displayed(client, parent_id)
+    choice, = before.coverage_choices
+    assert submit(client, before, "cover", supplementary=choice.authority).status_code == 303
+    assert submit(client, before, "manual", reason="Původní potvrzení").status_code == 303
+    assert submit(client, displayed(client, other_id), "manual", reason="Jiná sezóna").status_code == 303
+    assert save_episode(client, parent_id, before.authority, 3, "seeking").status_code == 303
+    cover_id = displayed(client, parent_id).coverage[0].id
+
+    for expected in (5, 4):
+        provider = Provider({"97767": data("97767", episodes=expected)})
+        with sessions.begin() as session:
+            title = session.get(CatalogTitle, parent_id)
+            refresh_title_metadata(session, title, provider, now=NOW)
+        row = displayed(client, parent_id)
+        assert row.expected == expected, row.review
+        assert row.coverage == () and row.manual_reason is None
+        assert get_editor(client, parent_id)["decisions"] == {}
+        assert displayed(client, other_id).manual_reason == "Jiná sezóna"
+
+    refreshed_choice, = row.coverage_choices
+    assert submit(client, row, "cover", supplementary=refreshed_choice.authority).status_code == 303
+    assert submit(client, row, "manual", reason="Nové potvrzení").status_code == 303
+    confirmed = displayed(client, parent_id)
+    assert (confirmed.standard_expected, confirmed.missing, confirmed.manual_reason) == (3, ("E03",), "Nové potvrzení")
+    assert confirmed.coverage[0].id != cover_id
+    with sessions() as session:
+        assert session.connection().exec_driver_sql(
+            "SELECT count(*) FROM completeness_authorities WHERE title_id = ? AND active = 0",
+            (parent_id,),
+        ).scalar_one() == 2
+        assert session.connection().exec_driver_sql(
+            "SELECT state FROM completeness_decisions WHERE title_id = ?",
+            (parent_id,),
+        ).scalar_one() == "seeking"
 
 
 def test_same_supplement_cannot_fill_two_scopes_or_override_numbering(docket):

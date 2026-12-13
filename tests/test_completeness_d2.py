@@ -1,4 +1,6 @@
+from dataclasses import replace
 import html
+import json
 import re
 
 import httpx
@@ -9,7 +11,11 @@ from starlette.testclient import TestClient
 from app.config import Settings
 from app.database import Base
 from app.main import create_app
-from test_completeness import add_video, make_title
+from app.metadata.service import refresh_title_metadata
+from app.models import CatalogTitle
+from app.numbering import set_title_numbering
+from test_completeness import NOW, add_video, make_title, page
+from test_metadata_service import Provider, data
 
 
 @pytest.fixture
@@ -266,6 +272,105 @@ def test_stored_metadata_revision_cannot_reuse_old_episode_decision(docket):
     assert context["row"].status == "incomplete"
     assert context["decisions"] == {}
     assert save_episode(client, title_id, row.authority, 2, "will_not_seek").status_code == 409
+
+
+def test_cosmetic_refresh_preserves_episode_work_from_legacy_snapshot(docket):
+    _, client, sessions = docket
+    install(sessions)
+    with sessions.begin() as session:
+        title = make_title(session, expected=4, external_id="101")
+        title.metadata_record.metadata_updated_at = NOW
+        session.add(add_video(title, "01.mkv", 1))
+        session.flush()
+        title_id = title.id
+        collection_id = title.catalog_collection_id
+
+    legacy = get_editor(client, title_id)["row"].authority
+    assert json.loads(legacy)["metadata_updated_at"] == "2026-01-01T00:00:00"
+    decisions = {2: "seeking", 3: "awaiting_import", 4: "will_not_seek"}
+    with sessions.begin() as session:
+        for number, state in decisions.items():
+            session.connection().exec_driver_sql(
+                "INSERT INTO completeness_decisions VALUES (?, ?, ?, ?, ?)",
+                (collection_id, title_id, number, legacy, state),
+            )
+    assert get_editor(client, title_id)["decisions"] == decisions
+
+    payload = replace(data("101", english="New title", description="New synopsis", episodes=4),
+                      cover_image_url="https://img/new-cover.jpg")
+    with sessions.begin() as session:
+        title = session.get(CatalogTitle, title_id)
+        refreshed = refresh_title_metadata(session, title, Provider({"101": payload}))
+        assert (refreshed.display_title, refreshed.description, refreshed.cover_image_url) == (
+            "New title", "New synopsis", "https://img/new-cover.jpg",
+        )
+    editor = get_editor(client, title_id)
+    assert editor["row"].missing == ("E02–E04",)
+    assert editor["decisions"] == decisions
+
+
+@pytest.mark.parametrize("new_main_kind", ["season", "cour"])
+def test_legacy_collection_work_ignores_supplements_but_checks_new_main_parts(docket, new_main_kind):
+    _, client, sessions = docket
+    install(sessions)
+    with sessions.begin() as session:
+        title = make_title(session, name="Main", expected=2, season=1)
+        session.add(add_video(title, "S01E01.mkv", 1))
+        extra = make_title(session, name="Existing OVA", kind="ova", season=None,
+                           collection=title.collection, confirmed=False)
+        session.flush()
+        collection_id = title.catalog_collection_id
+        extra_id = extra.id
+        session.refresh(extra, ["created_at"])
+        extra_created = extra.created_at.isoformat()
+
+    initial = page(client).context
+    row, = initial["rows"]
+    snapshot = json.loads(row.collection_authority)
+    snapshot["members"] = [member for member in snapshot["members"] if member["title_id"] != extra_id]
+    snapshot["members"].append(dict(
+        title_id=extra_id, created_at=extra_created, part_type="ova", season=None,
+        part=None, metadata=None,
+    ))
+    legacy = json.dumps(snapshot, sort_keys=True, separators=(",", ":"))
+    with sessions.begin() as session:
+        session.connection().exec_driver_sql(
+            "INSERT INTO completeness_decisions VALUES (?, 0, 0, ?, 'not_interested')",
+            (collection_id, legacy),
+        )
+    assert page(client).context["collection_decisions"] == {collection_id: "not_interested"}
+
+    with sessions.begin() as session:
+        collection = session.get(CatalogTitle, row.title_id).collection
+        for kind in ("ova", "bonus", "special"):
+            extra = make_title(session, kind=kind, collection=collection, season=1, confirmed=False)
+            extra.relative_root_path += f"/{kind}"
+    overview = page(client).context
+    assert overview["collection_decisions"] == {collection_id: "not_interested"}
+    assert overview["result"].episodes_missing == 1
+
+    decision_url = f"/completeness/collections/{collection_id}/decision"
+    authority = overview["rows"][0].collection_authority
+    cleared = client.post(decision_url, data={"authority": authority, "state": "undecided"},
+                          follow_redirects=False)
+    assert cleared.status_code == 303
+    assert page(client).context["collection_decisions"] == {}
+    with sessions.begin() as session:
+        session.connection().exec_driver_sql(
+            "INSERT INTO completeness_decisions VALUES (?, 0, 0, ?, 'not_interested')",
+            (collection_id, legacy),
+        )
+        collection = session.get(CatalogTitle, row.title_id).collection
+        new = make_title(session, name="New main part", kind=new_main_kind, collection=collection,
+                         part=2 if new_main_kind == "cour" else None, season=2, expected=2)
+        if new_main_kind == "cour":
+            set_title_numbering(new, "part_local", 0)
+        session.add(add_video(new, "S02E01.mkv", 1))
+    assert page(client).context["collection_decisions"] == {}
+    with sessions() as session:
+        assert session.connection().exec_driver_sql(
+            "SELECT authority FROM completeness_decisions"
+        ).scalar_one() == legacy
 
 
 HOSTILE_QUERIES = [

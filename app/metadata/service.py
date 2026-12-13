@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import unescape
 from html.parser import HTMLParser
 import json
@@ -9,13 +9,14 @@ import re
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.completeness_decisions import carry_episode_decisions, retire_title_authorities
 from app.hierarchy_evaluation import finalize_hierarchy_write
 from app.models import CatalogTitle, ExternalTitleLink, MetadataCandidate, TitleMetadata
 from app.numbering import recalculate_title_numbering
 from app.hierarchy import parse_explicit_part
 
 from .link_lifecycle import (
-    activate_external_title_link, active_primary_external_link_clause,
+    activate_external_title_link, active_primary_external_link_clause, confirmed_primary_external_link,
     supersede_external_title_link, unlink_external_title_link,
 )
 from .providers.base import MetadataProvider, ProviderTitleMetadata
@@ -122,10 +123,38 @@ def preferred_display_title(title: CatalogTitle, data: ProviderTitleMetadata | N
     )
 
 
+def _same_metadata_scope(metadata: TitleMetadata | None, data: ProviderTitleMetadata) -> bool:
+    return (
+        metadata is not None
+        and (metadata.metadata_provider, metadata.metadata_external_id, metadata.episode_count,
+             metadata.format, metadata.status)
+        == (data.provider, data.external_id, data.episode_count, data.format, data.status)
+    )
+
+
+def _next_revision(now: datetime, previous: datetime | None) -> datetime:
+    # SQLite persists wall-clock timestamps without the timezone. Keep revisions
+    # distinct even if a repeated update supplies the same or an earlier time.
+    if previous is not None and now.replace(tzinfo=None) <= previous.replace(tzinfo=None):
+        return previous + timedelta(microseconds=1)
+    return now
+
+
 def _write_metadata(
-    session: Session, title: CatalogTitle, data: ProviderTitleMetadata, now: datetime
+    session: Session, title: CatalogTitle, data: ProviderTitleMetadata, now: datetime,
+    *, new_verification: bool = False,
 ) -> TitleMetadata:
     metadata = session.get(TitleMetadata, title.id)
+    updated_at = _next_revision(now, metadata.metadata_updated_at if metadata is not None else None)
+    link = confirmed_primary_external_link(title)
+    if new_verification or (link is not None and not _same_metadata_scope(metadata, data)):
+        retire_title_authorities(session, title)
+    elif (
+        title.metadata_status == "linked_manual"
+        and link is not None and (link.provider, link.external_id) == (data.provider, data.external_id)
+        and data.episode_count and data.episode_count > 0 and data.status == "FINISHED"
+    ):
+        carry_episode_decisions(session, title, data.episode_count, updated_at)
     is_same_source = bool(
         metadata
         and metadata.metadata_provider == data.provider
@@ -154,7 +183,7 @@ def _write_metadata(
     metadata.metadata_external_id = data.external_id
     metadata.cover_image_url = data.cover_image_url
     metadata.metadata_fetched_at = metadata.metadata_fetched_at if is_same_source else now
-    metadata.metadata_updated_at = now
+    metadata.metadata_updated_at = updated_at
     return metadata
 
 
@@ -240,6 +269,11 @@ def confirm_anilist_candidate(
         ExternalTitleLink.provider == "anilist",
         ExternalTitleLink.external_id == data.external_id,
     ))
+    same_verified_scope = (
+        title.metadata_status == "linked_manual"
+        and link is not None and link is confirmed_primary_external_link(title)
+        and _same_metadata_scope(title.metadata_record, data)
+    )
     for previous in session.scalars(select(ExternalTitleLink).where(
         ExternalTitleLink.catalog_title_id == title.id,
         ExternalTitleLink.is_primary.is_(True),
@@ -250,20 +284,20 @@ def confirm_anilist_candidate(
     session.flush()
     if link is None:
         link = ExternalTitleLink(
-            catalog_title_id=title.id, provider="anilist", external_id=data.external_id,
-            match_method="manual_search",
+            provider="anilist", external_id=data.external_id, match_method="manual_search",
         )
-        session.add(link)
+        title.external_links.append(link)
     link.external_url = data.site_url
     link.match_score = candidate.match_score if candidate else None
     link.match_method = "manual_search"
     activate_external_title_link(link)
     link.is_manual = True
-    link.verified_at = timestamp
+    if not same_verified_scope:
+        link.verified_at = _next_revision(timestamp, link.verified_at)
     title.preferred_metadata_provider = "anilist"
     title.preferred_external_id = data.external_id
     title.metadata_status = "linked_manual"
-    _write_metadata(session, title, data, timestamp)
+    _write_metadata(session, title, data, timestamp, new_verification=not same_verified_scope)
     if candidate is None:
         candidate = session.scalar(select(MetadataCandidate).where(
             MetadataCandidate.catalog_title_id == title.id,
@@ -301,6 +335,8 @@ def refresh_title_metadata(
 
 def unlink_title_metadata(session: Session, title: CatalogTitle) -> None:
     numbering_before = _numbering_evidence(session, title)
+    if confirmed_primary_external_link(title) is not None:
+        retire_title_authorities(session, title)
     # Only the current authority becomes unlinked; older superseded, unlinked
     # and legacy rows keep their own lifecycle as preserved evidence.
     for link in session.scalars(select(ExternalTitleLink).where(
