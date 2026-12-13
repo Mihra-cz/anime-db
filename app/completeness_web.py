@@ -12,8 +12,9 @@ from sqlalchemy.orm import selectinload
 from .catalog import normalize_search_query
 from .completeness import CompletenessRow, load_completeness_page, load_completeness_title
 from .completeness_decisions import (
-    COLLECTION_DECISIONS, EPISODE_DECISIONS, collection_authority, decisions_installed,
-    load_collection_decisions, load_episode_decisions, save_decision,
+    COLLECTION_DECISIONS, EPISODE_DECISIONS, active_coverage_reservation, authorities_installed,
+    collection_authority, decisions_installed, load_collection_decisions, load_episode_decisions,
+    revoke_authority, save_authority, save_decision,
 )
 from .maintenance import MaintenanceStopped, writer_admission
 from .metadata.link_lifecycle import active_primary_external_link_clause
@@ -87,12 +88,12 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
         return row
 
     @contextmanager
-    def write_session(request):
+    def write_session(request, installed=decisions_installed):
         _require_same_origin(request)
         try:
             with ordinary_scan_admission(engine, library), writer_admission(engine), sessions.begin() as session:
-                if not decisions_installed(session):
-                    raise HTTPException(503, "Úložiště pracovních stavů čeká na offline migraci.")
+                if not installed(session):
+                    raise HTTPException(503, "Úložiště rozhodnutí čeká na offline migraci.")
                 yield session
         except MaintenanceStopped as exc:
             raise HTTPException(503, "Zápis není během údržby dostupný.") from exc
@@ -109,6 +110,7 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
                 session, query=q, page=page or 1, missing_page=missing_page, preference=preference(request),
             )
             installed = decisions_installed(session)
+            human_installed = authorities_installed(session)
             decisions = load_collection_decisions(
                 session, {row.collection_id: row.collection_authority for row in result.rows},
             ) if installed else {}
@@ -117,6 +119,7 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
             "rows": result.rows,
             "status_labels": STATUS_LABELS,
             "decisions_installed": installed,
+            "authorities_installed": human_installed,
             "collection_decisions": decisions,
             "collection_options": COLLECTION_DECISIONS,
             "episode_editor_url": _editor_url,
@@ -147,6 +150,57 @@ def install_completeness_routes(app, templates, sessions, engine, library, prefe
             "previous_url": _editor_url(title_id, q, page, current - 1, missing_page) if current > 1 else None,
             "next_url": _editor_url(title_id, q, page, current + 1, missing_page) if current < total else None,
         })
+
+    @app.post("/completeness/titles/{title_id}/authority")
+    def decide_authority(
+        request: Request, title_id: int, action: str = Form(...), authority: str = Form(...),
+        reason: str = Form(""), supplementary: str = Form(""), decision_id: int = Form(0),
+        q: str = Form(""), page: int = Form(1), missing_page: int = Form(1),
+    ):
+        reason = reason.strip()
+        if action not in {"manual", "automatic", "cover", "revoke"} or (
+            action == "manual" and not 1 <= len(reason) <= 300
+        ):
+            raise HTTPException(400, "Vyberte platný stav a pro ruční potvrzení uveďte důvod.")
+        with write_session(request, authorities_installed) as session:
+            row = load_row(session, request, title_id)
+            if row.authority_token is None or row.authority_token != authority:
+                raise HTTPException(409, "Rozsah této části se změnil. Obnovte stránku.")
+            owner = (row.collection_id, title_id)
+            if action == "revoke":
+                if not any(item.id == decision_id for item in (*row.coverage, *row.stale_authorities)):
+                    raise HTTPException(409, "Rozhodnutí už není dostupné pro tuto část.")
+                revoke_authority(session, decision_id=decision_id, owner=owner)
+            elif action == "cover":
+                choice = next((item for item in row.coverage_choices if item.authority == supplementary), None)
+                if choice is None:
+                    raise HTTPException(409, "Vybraný doplněk už nemá potvrditelnou identitu.")
+                reservation = active_coverage_reservation(session, choice.key)
+                if reservation is not None:
+                    previous_id, previous_collection, previous_title = reservation
+                    previous_owner = (previous_collection, previous_title)
+                    if previous_owner != owner:
+                        previous = load_completeness_title(session, previous_title, preference(request))
+                        if previous is not None and previous.collection_id == previous_collection and any(
+                            item.id == previous_id for item in previous.coverage
+                        ):
+                            raise HTTPException(409, "Tento doplněk už má potvrzení u jiné části.")
+                        revoke_authority(session, decision_id=previous_id, owner=previous_owner)
+                if not any(item.key == choice.key for item in row.coverage) and (
+                    row.standard_expected is None
+                    or row.standard_expected - 1 < max(1, row.highest_standard)
+                ):
+                    raise HTTPException(409, "Doplňkové pokrytí by bylo v rozporu se standardním rozsahem.")
+                save_authority(
+                    session, owner=owner, parent_authority=authority,
+                    subject_key=choice.key, subject_authority=choice.authority,
+                )
+            else:
+                save_authority(
+                    session, owner=owner, parent_authority=authority,
+                    reason=reason if action == "manual" else None,
+                )
+        return RedirectResponse(_index_url(q, page, missing_page), status_code=303)
 
     @app.post("/completeness/titles/{title_id}/episodes")
     def decide_episode(

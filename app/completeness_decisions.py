@@ -1,9 +1,13 @@
 """Explicit human decisions with a snapshot of the authority they belong to."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 
-from sqlalchemy import CheckConstraint, Column, Integer, MetaData, Table, Text, delete, select, text
+from sqlalchemy import (
+    Boolean, CheckConstraint, Column, Index, Integer, MetaData, Table, Text,
+    delete, select, text, update,
+)
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
@@ -40,25 +44,124 @@ DECISIONS = Table(
 )
 
 
-def decision_columns_match(rows) -> bool:
-    positions = {column.name: index for index, column in enumerate(DECISIONS.primary_key, 1)}
+# A second offline extension keeps H2 scope and history out of the D2 workflow.
+# There are no foreign keys so revoked/stale evidence survives catalogue edits.
+AUTHORITIES = Table(
+    "completeness_authorities", MetaData(),
+    Column("id", Integer, primary_key=True),
+    Column("collection_id", Integer, nullable=False),
+    Column("title_id", Integer, nullable=False),
+    Column("parent_authority", Text, nullable=False),
+    Column("subject_key", Text),
+    Column("subject_authority", Text),
+    Column("reason", Text),
+    Column("active", Boolean, nullable=False),
+    CheckConstraint("collection_id > 0 AND title_id > 0", name="ck_completeness_authority_owner"),
+    CheckConstraint("active IN (0, 1)", name="ck_completeness_authority_active"),
+    CheckConstraint(
+        "(subject_key IS NULL AND subject_authority IS NULL AND reason IS NOT NULL "
+        "AND length(trim(reason)) BETWEEN 1 AND 300) OR "
+        "(subject_key IS NOT NULL AND subject_authority IS NOT NULL AND reason IS NULL)",
+        name="ck_completeness_authority_kind",
+    ),
+)
+Index(
+    "ux_completeness_active_manual", AUTHORITIES.c.collection_id, AUTHORITIES.c.title_id,
+    unique=True, sqlite_where=AUTHORITIES.c.active & AUTHORITIES.c.subject_key.is_(None),
+)
+Index(
+    "ux_completeness_active_coverage", AUTHORITIES.c.subject_key,
+    unique=True, sqlite_where=AUTHORITIES.c.active & AUTHORITIES.c.subject_key.is_not(None),
+)
+OFFLINE_EXTENSIONS = {table.name: table for table in (DECISIONS, AUTHORITIES)}
+
+
+def extension_columns_match(table, rows) -> bool:
+    positions = {column.name: index for index, column in enumerate(table.primary_key, 1)}
     expected = [
         (column.name, str(column.type), int(not column.nullable), positions.get(column.name, 0))
-        for column in DECISIONS.columns
+        for column in table.columns
     ]
     return [(row[1], row[2], row[3], row[5]) for row in rows] == expected
 
 
-def known_application_tables(tables, decision_table_info) -> bool:
-    """Exact v9 tables, optionally with the well-formed offline D2 extension.
-
-    ``decision_table_info`` returns ``PRAGMA table_info`` rows and is only
-    consulted when the extension is present.
-    """
+def known_application_tables(tables, table_info) -> bool:
+    """Exact v9 tables, with any installed offline extensions."""
     baseline = set(Base.metadata.tables)
-    if tables == baseline:
-        return True
-    return tables == baseline | {DECISIONS.name} and decision_columns_match(decision_table_info())
+    return tables - OFFLINE_EXTENSIONS.keys() == baseline and all(
+        extension_columns_match(OFFLINE_EXTENSIONS[name], table_info(name))
+        for name in tables & OFFLINE_EXTENSIONS.keys()
+    )
+
+
+@dataclass(frozen=True)
+class AuthorityDecision:
+    id: int
+    collection_id: int
+    title_id: int
+    parent_authority: str
+    subject_key: str | None
+    subject_authority: str | None
+    reason: str | None
+
+    @property
+    def owner(self) -> tuple[int, int]:
+        return self.collection_id, self.title_id
+
+
+def authorities_installed(session: Session) -> bool:
+    return _installed(session, AUTHORITIES.name)
+
+
+def load_authorities(session: Session) -> tuple[AuthorityDecision, ...] | None:
+    if not authorities_installed(session):
+        return None
+    rows = session.execute(select(
+        AUTHORITIES.c.id, AUTHORITIES.c.collection_id, AUTHORITIES.c.title_id,
+        AUTHORITIES.c.parent_authority, AUTHORITIES.c.subject_key,
+        AUTHORITIES.c.subject_authority, AUTHORITIES.c.reason,
+    ).where(AUTHORITIES.c.active).order_by(AUTHORITIES.c.id))
+    return tuple(AuthorityDecision(**row) for row in rows.mappings())
+
+
+def save_authority(
+    session: Session, *, owner: tuple[int, int], parent_authority: str,
+    subject_key: str | None = None, subject_authority: str | None = None,
+    reason: str | None = None,
+) -> None:
+    collection_id, title_id = owner
+    values = dict(
+        collection_id=collection_id, title_id=title_id, parent_authority=parent_authority,
+        subject_key=subject_key, subject_authority=subject_authority, reason=reason,
+    )
+    active = (
+        AUTHORITIES.c.active,
+        AUTHORITIES.c.collection_id == collection_id,
+        AUTHORITIES.c.title_id == title_id,
+        AUTHORITIES.c.subject_key == subject_key,
+    )
+    existing = session.execute(select(AUTHORITIES).where(*active)).mappings().one_or_none()
+    if existing is not None and all(existing[name] == value for name, value in values.items()):
+        return
+    session.execute(update(AUTHORITIES).where(*active).values(active=False))
+    if subject_key is not None or reason is not None:
+        session.execute(AUTHORITIES.insert().values(**values, active=True))
+
+
+def active_coverage_reservation(session: Session, subject_key: str) -> tuple[int, int, int] | None:
+    row = session.execute(select(
+        AUTHORITIES.c.id, AUTHORITIES.c.collection_id, AUTHORITIES.c.title_id,
+    ).where(
+        AUTHORITIES.c.subject_key == subject_key, AUTHORITIES.c.active,
+    )).one_or_none()
+    return tuple(row) if row is not None else None
+
+
+def revoke_authority(session: Session, *, decision_id: int, owner: tuple[int, int]) -> None:
+    session.execute(update(AUTHORITIES).where(
+        AUTHORITIES.c.id == decision_id, AUTHORITIES.c.active,
+        AUTHORITIES.c.collection_id == owner[0], AUTHORITIES.c.title_id == owner[1],
+    ).values(active=False))
 
 
 def _timestamp(value):
@@ -121,10 +224,14 @@ def episode_authority(title: CatalogTitle, expected: int) -> str:
     return json.dumps(authority, sort_keys=True, separators=(",", ":"))
 
 
-def decisions_installed(session: Session) -> bool:
+def _installed(session: Session, table_name: str) -> bool:
     return session.scalar(text(
         "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = :name"
-    ), {"name": DECISIONS.name}) == 1
+    ), {"name": table_name}) == 1
+
+
+def decisions_installed(session: Session) -> bool:
+    return _installed(session, DECISIONS.name)
 
 
 def load_collection_decisions(

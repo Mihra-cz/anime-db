@@ -25,7 +25,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DatabaseError
 from sqlalchemy.orm import Session
 
-from app.completeness_decisions import DECISIONS, known_application_tables
+from app.completeness_decisions import known_application_tables
 from app.config import get_settings
 from app.database import make_engine
 from app.library_status import CATALOG, FILES, PATHS, eligible_hash_path, hash_progress
@@ -285,8 +285,8 @@ def _existing_engine(database_url, *, read_only=False):
 def _validate_catalog_schema(connection):
     schema = inspect(connection)
     if (connection.exec_driver_sql("PRAGMA user_version").scalar() != STARTUP_COMPATIBILITY_VERSION
-            or not known_application_tables(set(schema.get_table_names()), lambda:
-                connection.exec_driver_sql(f"PRAGMA table_info({DECISIONS.name})").all())):
+            or not known_application_tables(set(schema.get_table_names()), lambda name:
+                connection.exec_driver_sql(f"PRAGMA table_info({name})").all())):
         raise ValueError("Existing SQLite v9 hash catalog schema required")
     columns = [(col["name"], str(col["type"]), col["nullable"]) for col in schema.get_columns(FILES.name)]
     expected = [(col.name, str(col.type), col.nullable) for col in FILES.columns]

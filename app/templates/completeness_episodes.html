@@ -7,8 +7,9 @@
 </header>
 <h2><a href="/titles/{{ row.title_id }}">{{ row.name }}</a> · {{ row.scope }}</h2>
 {% set label, severity = status_labels[row.status] %}
-<p><span class="status-badge severity-{{ severity }}">{{ label }}</span>
-  · očekáváno {{ row.expected if row.expected is not none else 'neznámé' }} · máme ověřených {{ row.available }}
+<p><span class="status-badge severity-{{ severity }}">{{ 'Kompletní (ručně)' if row.manual_reason else label }}</span>
+  · očekáváno {{ row.standard_expected if row.standard_expected is not none else 'neznámé' }} · máme ověřených {{ row.available }}
+  {% if row.manual_reason %}· automaticky {{ status_labels[row.automatic_status][0] }} · {{ row.manual_reason }}{% endif %}
 </p>
 
 {% if not decisions_installed %}

@@ -26,8 +26,9 @@ formulářů. F2 worker používá dál vlastní tabulku `file_hashes`.
 
 ## Návrat k F2 nebo D1
 
-Ve schváleném servisním okně opět zastavte web, worker a timer. Ještě z D2
-image, se stejnými mounty a nastavením, použijte nový název exportu:
+Ve schváleném servisním okně opět zastavte web, worker a timer. Pokud je
+nainstalované H2, proveďte nejdřív samostatný rollback H2 popsaný níže.
+Z image s podporou D2, se stejnými mounty a nastavením, použijte nový název exportu:
 
 ```sh
 python -m app.tools.completeness_schema --database /data/anime.db --state-dir /state --rollback decisions-before-rollback.jsonl
@@ -39,3 +40,48 @@ exportu. Pokud export selže, tabulka zůstane. Ověřte dokončený export a
 výsledek nástroje před startem staršího image, který vyžaduje původní přesnou
 množinu tabulek. Aplikační automatický stav v exportu není uložený a znovu
 se odvozuje z lokálního katalogu.
+
+## V6.5-H2 – ruční autorita úplnosti
+
+H2 přidává volitelnou tabulku `completeness_authorities` v rámci schématu v9.
+Ve schváleném servisním okně pro budoucí nasazení se použije stejný offline
+nástroj a stejné locky jako u D2. Instalace H2 má samostatný přepínač.
+
+```sh
+python -m app.tools.completeness_schema --database /data/anime.db --state-dir /state --migrate-authorities
+```
+
+Doplňkové pokrytí váže jednu místní logickou položku na potvrzený rozsah
+Season/Part. Ruční kompletnost ukládá důvod a mění výsledný stav.
+Completeness dál zobrazuje stav automatiky i doložené mezery. Při změně
+identity zůstává řádek uložený a vyžaduje nové potvrzení. Ruční zrušení uchovává
+historický řádek jako neaktivní. Instalace zachovává tabulku a pracovní stavy D2.
+
+### Ruční návrat na image `anime-db:v6-da4b282`
+
+Image `da4b282` odmítá SQLite s tabulkou `completeness_authorities` při
+kontrole schématu. Ve schváleném servisním okně zastavte web, worker SHA
+katalogu i timer a pořiďte konzistentní zálohu aktuální SQLite. Ještě z image
+s podporou H2 a se stejnými mounty, UID/GID a nastavením `ANIME_PATH`
+spusťte offline nástroj s novým názvem souboru v `/state`.
+
+```sh
+python -m app.tools.completeness_schema --database /data/anime.db --state-dir /state --rollback-authorities authorities-before-rollback.jsonl
+```
+
+Nástroj pod oběma locky ověří guard, identitu databáze, schema v9 a integritu.
+Export UTF-8 JSONL obsahuje každý řádek H2 včetně neaktivních a zastaralých
+rozhodnutí, důvodů a původních otisků autority. Až po synchronizaci souboru
+i adresáře nástroj transakčně odstraní tabulku H2 a její indexy. Ověří
+výslednou integritu a nepřítomnost odstraněných objektů. Pokud H2 už chybí,
+nástroj skončí bez exportu a bez zásahu do dat.
+
+Před spuštěním staršího image ověřte úspěšný výsledek příkazu, čitelnost
+exportu a výsledné SQLite v9 bez tabulky a indexů H2. Zachovejte export jako
+historickou evidenci rozhodnutí vyňatých z aktivní databáze. Samotná
+existence souboru po `STOP` nepotvrzuje dokončený export. Pro nový pokus
+použijte nový název souboru.
+
+`--rollback-authorities` zachová tabulku a pracovní stavy D2 i SHA katalog.
+Přepínač `--rollback` patří samostatnému návratu D2. Po úspěšném rollbacku
+H2 lze použít aktuální SQLite se zachovanými ostatními daty.

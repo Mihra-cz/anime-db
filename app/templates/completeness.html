@@ -7,6 +7,7 @@
 
 <p>Posouzení podle uložených metadat pro evidované sezóny a části.</p>
 {% if not decisions_installed %}<p>Ukládání pracovních stavů čeká na offline migraci.</p>{% endif %}
+{% if not authorities_installed %}<p>Ruční autorita úplnosti čeká na offline migraci.</p>{% endif %}
 
 <form class="panel search-form" method="get" action="/completeness">
   <input class="search-input" type="search" name="q" maxlength="200" value="{{ result.query }}"
@@ -14,6 +15,13 @@
   <button type="submit">Hledat</button>
 </form>
 <p>Nalezeno částí <strong>{{ result.total }}</strong></p>
+
+{% macro authority_scope(row) %}
+  <input type="hidden" name="authority" value="{{ row.authority_token }}">
+  <input type="hidden" name="q" value="{{ result.query }}">
+  <input type="hidden" name="page" value="{{ result.other.page }}">
+  <input type="hidden" name="missing_page" value="{{ result.missing.page }}">
+{% endmacro %}
 
 {% macro table(section, empty_message, page_url, pagination_label) %}
   <div class="table-wrap">
@@ -28,7 +36,10 @@
             <strong><a href="/titles/{{ row.title_id }}">{{ row.name }}</a></strong>
             <small>{{ row.scope }}{% if row.part_name != row.name %} · {{ row.part_name }}{% endif %}</small>
             {% set label, severity = status_labels[row.status] %}
-            <span class="status-badge severity-{{ severity }}">{{ label }}</span>
+            <span class="status-badge severity-{{ severity }}">{{ 'Kompletní (ručně)' if row.manual_reason else label }}</span>
+            {% if row.manual_reason %}
+              <small>Automaticky: {{ status_labels[row.automatic_status][0] }} · {{ row.manual_reason }}</small>
+            {% endif %}
             {% set first_in_collection = loop.changed(row.collection_id) %}
             {% if decisions_installed and first_in_collection %}
               {% set choice = collection_decisions.get(row.collection_id, 'undecided') %}
@@ -49,8 +60,14 @@
               </details>
             {% endif %}
           </td>
-          <td data-label="Očekáváno">{{ row.expected if row.expected is not none else 'Neznámé' }}</td>
-          <td data-label="Máme ověřených">{{ row.available }}</td>
+          <td data-label="Očekáváno">
+            {{ row.expected if row.expected is not none else 'Neznámé' }}
+            {% if row.coverage %}
+              <small>Standardní rozsah {{ row.standard_expected }} · potvrzené doplňky {{ row.coverage|length }}</small>
+              <small>Pokrytí metadat {{ row.metadata_covered }}/{{ row.expected }}</small>
+            {% endif %}
+          </td>
+          <td data-label="Máme ověřených">{{ row.available }}{% if row.coverage %} standardních{% endif %}</td>
           <td data-label="Chybějící video">
             {% if row.missing is none %}Nelze určit
             {% elif row.missing %}<strong class="status-badge severity-error">{{ row.missing|join(', ') }}</strong>
@@ -78,7 +95,58 @@
               {% endif %}
               {% if row.hierarchy_review %}<small><a href="/hierarchy-review/{{ row.collection_id }}">Kontrola hierarchie</a></small>{% endif %}
               {% if row.metadata_review %}<small><a href="/metadata-review/{{ row.title_id }}">Kontrola metadat</a></small>{% endif %}
-            {% else %}—{% endif %}
+            {% endif %}
+            {% if row.authority_token %}
+              {% for item in row.coverage %}<small>Potvrzený doplněk · {{ item.label }}</small>{% endfor %}
+              {% if row.stale_authorities %}<small>Znovu ověřit · rozsah nebo obsah se změnil</small>{% endif %}
+              <details>
+                <summary>Ruční autorita úplnosti</summary>
+                {% set authority_url = "/completeness/titles/" ~ row.title_id ~ "/authority" %}
+                <form class="inline-form" method="post" action="{{ authority_url }}">
+                  {{ authority_scope(row) }}
+                  <label>Výsledný stav
+                    <select name="action">
+                      <option value="automatic">Automatické vyhodnocení</option>
+                      <option value="manual"{% if row.manual_reason %} selected{% endif %}>Kompletní (ručně)</option>
+                    </select>
+                  </label>
+                  <label>Důvod ručního potvrzení
+                    <input type="text" name="reason" maxlength="300" value="{{ row.manual_reason or '' }}">
+                  </label>
+                  <button type="submit">Uložit stav</button>
+                </form>
+                {% if row.expected is not none and row.coverage_choices %}
+                  <form class="inline-form" method="post" action="{{ authority_url }}">
+                    {{ authority_scope(row) }}
+                    <input type="hidden" name="action" value="cover">
+                    <label>Doplněk započtený v metadatech
+                      <select name="supplementary" required>
+                        <option value="">Vyberte doplněk</option>
+                        {% for choice in row.coverage_choices %}
+                          <option value="{{ choice.authority }}">{{ choice.label }}</option>
+                        {% endfor %}
+                      </select>
+                    </label>
+                    <button type="submit">Potvrdit zahrnutí</button>
+                  </form>
+                {% endif %}
+                {% for item in row.coverage + row.stale_authorities %}
+                  <form class="inline-form" method="post" action="{{ authority_url }}">
+                    {{ authority_scope(row) }}
+                    <input type="hidden" name="action" value="revoke">
+                    <input type="hidden" name="decision_id" value="{{ item.id }}">
+                    {% if item.label is defined %}
+                      <small>{{ item.label }}</small>
+                    {% elif item.reason %}
+                      <small>Ruční kompletnost · {{ item.reason }}</small>
+                    {% else %}
+                      <small>Doplňkové potvrzení #{{ item.id }}</small>
+                    {% endif %}
+                    <button type="submit">{{ 'Zrušit zahrnutí' if item.label is defined else 'Zrušit zastaralé rozhodnutí' }}</button>
+                  </form>
+                {% endfor %}
+              </details>
+            {% elif not row.review %}—{% endif %}
           </td>
         </tr>
       {% else %}

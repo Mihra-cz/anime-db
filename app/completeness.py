@@ -13,7 +13,12 @@ from .catalog import (
     catalog_title_series_label, detect_episode_number, effective_external_subtitle_language,
     natural_sort_key, normalize_search_query,
 )
-from .completeness_decisions import collection_authority, episode_authority
+from .completeness_authority import (
+    AppliedCoverage, CoverageChoice, parent_authority, supplementary_choices,
+)
+from .completeness_decisions import (
+    AuthorityDecision, collection_authority, episode_authority, load_authorities,
+)
 from .external_subtitle_compatibility import build_video_external_subtitle_states
 from .hierarchy_evaluation import HierarchyIssueCode, evaluate_collection_hierarchy
 from .hierarchy_types import MAIN_CONTENT_PART_TYPES
@@ -72,9 +77,24 @@ class CompletenessRow:
     czsk_available: int = 0
     czsk_missing: int = 0
     czsk_uncertain: int = 0
+    standard_expected: int | None = None
+    highest_standard: int = 0
+    authority_token: str | None = None
+    manual_reason: str | None = None
+    coverage_choices: tuple[CoverageChoice, ...] = ()
+    coverage: tuple[AppliedCoverage, ...] = ()
+    stale_authorities: tuple[AuthorityDecision, ...] = ()
+
+    @property
+    def metadata_covered(self) -> int:
+        return self.available + len(self.coverage)
 
     @property
     def status(self) -> str:
+        return "complete" if self.manual_reason else self.automatic_status
+
+    @property
+    def automatic_status(self) -> str:
         if self.missing_ranges is None:
             return "review"
         return "incomplete" if self.missing_ranges else "complete"
@@ -267,6 +287,8 @@ def _build_row(
     videos: list[Video], episode_candidates: set[Video],
     scope_reasons: list[str], collection_identity_reasons: list[str],
     provider_scope: tuple[str, str] | None, provider_uses: Counter[tuple[str, str]],
+    authority_token: str | None, choices: tuple[CoverageChoice, ...],
+    decisions: list[AuthorityDecision],
 ) -> CompletenessRow:
     hierarchy_reasons = [*scope_reasons, *collection_identity_reasons]
     considered = [video for video in videos if video in episode_candidates]
@@ -333,16 +355,38 @@ def _build_row(
                 episodes.setdefault(number, []).append(lane)
 
     expected, metadata_reason = _expected_count(title, provider_scope, provider_uses)
+    record = title.metadata_record
     if scope_reasons:
         expected = None
-    if expected is not None and any(number > expected for number in seen_numbers):
+
+    choice_by_authority = {choice.authority: choice for choice in choices}
+    coverage = []
+    stale = []
+    manual_reason = None
+    for decision in decisions:
+        if authority_token is None or decision.parent_authority != authority_token:
+            stale.append(decision)
+        elif decision.subject_key is None:
+            manual_reason = decision.reason
+        else:
+            choice = choice_by_authority.get(decision.subject_authority)
+            if choice is not None and choice.key == decision.subject_key and expected is not None:
+                coverage.append(AppliedCoverage(decision.id, choice.key, choice.label))
+            else:
+                stale.append(decision)
+
+    highest = max(seen_numbers, default=0)
+    standard_expected = expected - len(coverage) if expected is not None else None
+    if expected is not None and highest > expected:
         hierarchy_reasons.append("Canonical čísla přesahují potvrzený rozsah metadat.")
-    if expected is not None and title.metadata_record.status != "FINISHED":
+    elif coverage and (standard_expected < 1 or highest > standard_expected):
+        hierarchy_reasons.append("Potvrzené doplňkové pokrytí je v rozporu s rozsahem standardních epizod.")
+    if expected is not None and record.status != "FINISHED":
         metadata_reason = "Metadata nepotvrzují dokončené vydávání epizod."
 
     missing_ranges = (
-        _missing_ranges(expected, set(episodes))
-        if expected is not None and not hierarchy_reasons and not metadata_reason else None
+        _missing_ranges(standard_expected, set(episodes))
+        if standard_expected is not None and not hierarchy_reasons and not metadata_reason else None
     )
     review = tuple(dict.fromkeys(hierarchy_reasons))
     if metadata_reason:
@@ -361,6 +405,9 @@ def _build_row(
             tuple(tuple(video.id for video in lane) for lane in lanes)
             for lanes in episodes.values()
         ),
+        standard_expected=standard_expected,
+        highest_standard=highest, authority_token=authority_token, manual_reason=manual_reason,
+        coverage_choices=choices, coverage=tuple(coverage), stale_authorities=tuple(stale),
     )
 
 
@@ -458,14 +505,23 @@ def _build_inventory(
                 "Kolekce obsahuje možné epizody v části s neurčeným rozsahem.",
             )
 
+    authorities = load_authorities(session)
+    by_owner: dict[tuple[int, int], list[AuthorityDecision]] = defaultdict(list)
+    for decision in authorities or ():
+        by_owner[decision.owner].append(decision)
     scope_reasons = {}
     collection_keys = {}
+    collection_choices = {}
     for collection in {collection for collection, *_ in matches}:
         collection_keys[collection.id] = collection_authority(collection)
         scope_reasons.update(_scope_reasons(
             collection, primary_titles[collection.id], videos_by_collection[collection.id],
             episode_candidates,
         ))
+        collection_choices[collection.id] = (
+            supplementary_choices(collection.titles, videos_by_title, preference)
+            if authorities is not None else ()
+        )
     provider_uses = Counter(scope for scope in provider_scopes.values() if scope is not None)
     return tuple(
         _build_row(
@@ -473,6 +529,10 @@ def _build_inventory(
             videos_by_title[title.id], episode_candidates,
             scope_reasons.get(title.id, []), collection_identity_reasons[collection.id],
             provider_scopes[title.id], provider_uses,
+            parent_authority(title, scope_reasons.get(title.id, []))
+            if authorities is not None and title.effective_part_type != "title" else None,
+            tuple(choice for choice in collection_choices[collection.id] if choice.belongs_to(title)),
+            by_owner[(collection.id, title.id)],
         )
         for collection, title, name, scope, part_name in matches
     )
