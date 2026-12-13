@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | A, C, D a F1–F3 dokončeny, F4, servisní stránka H a H2 s H2-PERF nasazeny. E plánováno, B/G a zbývající H otevřené. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A, C, D, F a H dokončeny a nasazeny (H uzavřena 13. 12. 2026). Následuje E, krátké předimportní posouzení a B; samostatné G zrušeno. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -155,11 +155,24 @@ neposkytuje autoritu pro očekávaný rozsah.
 - Ruční autorita úplnosti (H2) má dvě nezávislé, odvolatelné podoby:
   potvrzení, že konkrétní doplňková položka se započítává do počtu epizod
   provideru, a ruční označení části za kompletní s uloženým důvodem. Člověk
-  má přednost před automatikou. Při změně příslušné identity se rozhodnutí
-  stává zastaralým a vyžaduje nové potvrzení.
+  má přednost před automatikou. Ručně kompletní část se nepočítá mezi
+  nekompletní části ani do souhrnu chybějících epizod; její automatické
+  mezery zůstávají viditelné v detailu.
+- Kosmetická aktualizace metadat (název, synopsis, artwork a jiná popisná
+  pole) ani opětovné potvrzení stejné nepřerušené vazby AniList ruční
+  rozhodnutí nezneplatní. Po skutečné změně vazby nebo věcného rozsahu
+  (ID, počet epizod, formát, stav vydávání) se rozhodnutí H2 deaktivují
+  a návrat původní hodnoty je automaticky neobnoví; platí až nové potvrzení.
 - Pro celou kolekci lze samostatně uložit nebo zrušit **Nebavilo / nebudu
   shánět**. Toto rozhodnutí využije V7.5 při vyřazování kolekce a jejích
-  pokračování z aktivního seznamu k získání.
+  pokračování z aktivního seznamu k získání. Přidání samostatné OVA, Special
+  nebo Bonusu jej neskryje; nová Season, Part nebo Cour vyžaduje nové potvrzení.
+- **Schválený rozsah sledování (13. 12. 2026).** Prioritou jsou standardní
+  epizody existujících Season, Part a Cour podle skutečné logické struktury.
+  Samostatná OVA, Special, Bonus, shorts a technické materiály nevytvářejí
+  automatickou povinnost doplnění ani nekompletní sezónu a nedostávají nové
+  povinné stavy **Sháním**. Existující ručně potvrzené pokrytí konkrétního
+  doplňku v rozsahu provideru (H2) zůstává.
 - Aktuální online ověření pokračování a dosud neevidovaných Season, Part,
   Film či OVA patří do V7.5. V7.5 bude vycházet z bezpečných provider relations.
   Podobnost názvu ani filename příbuznost neprokazují.
@@ -518,10 +531,27 @@ kontrolou závislostí a importů. [Postup sestavení](DOCKER_BUILD.md)
 
 ### V6.5-B – Zjednodušení webového ovládání reorganizace
 
-**Plánováno k přehodnocení.** Prověřit, které kroky po jednorázovém uzavření V6
-ještě správce používá. Zjednodušení opakovaných údajů a potvrzení má smysl tam,
-kde řeší doložený problém. Případná změna zachová autoritu manifestu, zálohu,
-ověření snapshotu a bezpečný STOP.
+**Plánováno, závazný směr schválen 13. 12. 2026.** B skutečně upraví
+existující webové ovládání V6; nejde pouze o návrh budoucí V7. Současně
+připraví znovupoužitelné části pro V7.
+
+- Zjednodušit opakovaná potvrzení, opisování SHA a technických ID,
+  opakované zadávání jména správce, zbytečné mezikroky a nepřehledný
+  schvalovací proces.
+- Vytvoření a uzamčení snapshotu v Synology DSM potvrdí správce checkboxem
+  „Potvrzuji, že jsem vytvořil a uzamkl snapshot v Synology DSM.“ Po jeho
+  zaškrtnutí se zpřístupní tlačítko **Pokračovat**, pokud jsou splněny
+  ostatní relevantní podmínky. Checkbox je lidské potvrzení, nikoli
+  automatický technický důkaz existence snapshotu. Žádné opisování kódů
+  ze Synology.
+- Technické kontroly, které aplikace dokáže provést sama, běží automaticky.
+- Konkrétní plán fyzických změn má jedno přehledné schválení.
+- Relevantní ochrany souborů, SQLite, záloha a bezpečný STOP zůstávají.
+  Historickou kontrolní režii V6 nepřenášet na běžné operace V7; znovu
+  použít jen mechanismy odpovídající skutečnému účelu.
+
+Celkový grafický redesign webu je samostatná pozdější etapa až po funkčním
+importu V7.
 
 ### V6.5-C – Výkon a vícejádrový provoz
 
@@ -557,6 +587,8 @@ externích CZ/SK titulků a pokrytí, skutečné interní subtitle languages,
 hardsub a stav completeness. Stavy **Mám / Sháním / Neexistují** v osách titulků popisují pouze
 externí titulky. Pracovní stavy Completeness mají vlastní význam. Varianty se znovu nezapočítávají. UTF-8 pro Excel a
 LibreOffice, bez interních NAS cest a technických DB identifikátorů.
+Export může evidovat existující OVA a bonusy, ale nevydává je za povinně
+chybějící obsah ([schválený rozsah Completeness](#schválený-směr--completeness-v65--release-tracking-v75)).
 
 ### V6.5-F – Postupný SHA-256 katalog
 
@@ -582,12 +614,23 @@ reorganizaci zatím nemá end-to-end ověření.
 
 ### V6.5-G – Konsolidace testů
 
-**Částečně provedeno.** Další konsolidace zůstává otevřená. Sloučit
-nadbytečné scénáře podle pokrytého chování. Zachovat cílené regrese
-uložené hierarchie, subtitle facts, Completeness, SQLite a provozní hranice
-E7/E7H. Rozsah určit při implementaci podle existujících testů.
+**Samostatná etapa zrušena 13. 12. 2026.** Dosud provedené testovací úpravy
+zůstávají v historii. Cílené testování a odstraňování skutečných duplicit
+v testech pokračuje běžně při vývoji navazujících etap. Nadále platí:
+zachovat cílené regrese uložené hierarchie, subtitle facts, Completeness,
+SQLite a provozní hranice E7/E7H.
+
+Původní záměr (částečně provedeno): sloučit nadbytečné scénáře podle
+pokrytého chování a rozsah určit podle existujících testů.
 
 ### V6.5-H – Ostatní odložené položky
+
+**V6.5-H je dokončena v rozsahu schválených úkolů – 13. 12. 2026.**
+Servisní stránka, H1, H2, H2-PERF a H3-FIX jsou implementovány, nezávisle
+validovány a nasazeny. Produkce běží na
+[716a308](https://github.com/Mihra-cz/anime-db/commit/716a308c50c90f449ed498251e5145ac5a699008).
+Vědomě odložené položky níže zůstávají evidované.
+[Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
 
 **Servisní stránka – nasazena 12. 12. 2026.** Nový stav údržby umožňuje
 rozlišit plánovanou údržbu, potvrzenou nedostupnost aplikace a stav s neznámou
@@ -624,18 +667,40 @@ reorganizaci a jeho relevantní části může využít V7 import. Běžná uži
 SQLite rozhodnutí nepotřebují ověřovat historii V6. Skutečné DB invarianty,
 transakce a koordinace údržby zůstávají; nový framework nevzniká.
 
-**Otevřený datový nález Completeness.** Uživatel hlásí 24 nekompletních
-položek a 6 chybějících epizod. Nesoulad zatím není vysvětlen. Šablona
-používá `result.missing.total` jako počet nekompletních částí, nikoli součet
-chybějících epizod. Pokud oba údaje pokrývají stejná data, 24 nekompletních
-částí znamená alespoň 24 chybějících epizod. Žádný z obou počtů není nezávisle
-ověřeným produkčním součtem. Uzavření vyžaduje samostatnou read-only diagnózu.
+**V6.5-H1 – souhrny Completeness – dokončena a nasazena 13. 12. 2026.**
+Commit [2ba4fd4](https://github.com/Mihra-cz/anime-db/commit/2ba4fd4acba56f0461c05533d4887287113194c0)
+uzavřel datový nález „24 vs 6“. Read-only diagnóza ukázala, že produkce
+má 6 nekompletních částí a 24 chybějících standardních epizod; stránka
+dřív zobrazovala počet částí pod popiskem chybějících epizod. Sekce se
+nyní jmenuje „Nekompletní sezóny a části (N) · Chybí M epizod“ a
+homepage i `/completeness` počítají souhrny se stejnou sémantikou.
+Ručně kompletní část do obou souhrnů nevstupuje.
 
-**Historické datové nálezy a pracovní rozhodnutí zůstávají otevřené.**
-Nejprve ověřit doložené datové nesoulady v Completeness. Zbývá prověřit
-platnost pracovních rozhodnutí při nevýznamné obnově metadat nebo přidání sezóny.
-P2C, canonical scanner routing, parser pro další tvary a gramatika Other
-zůstávají vedené v [V6.3](#v63--oddělení-logical-owner-identity-od-fyzické-cesty).
+**V6.5-H3-FIX – stabilita ručních rozhodnutí – dokončena a nasazena 13. 12. 2026.**
+Commit [716a308](https://github.com/Mihra-cz/anime-db/commit/716a308c50c90f449ed498251e5145ac5a699008)
+opravil čtyři reprodukované problémy životního cyklu rozhodnutí: pracovní
+stavy D2 přežijí kosmetickou aktualizaci metadat, opětovné potvrzení stejné
+nepřerušené vazby AniList platná rozhodnutí nezneplatní, rozhodnutí H2 se po
+skutečné změně věcného rozsahu deaktivují bez automatického obnovení a
+samostatné doplňky neskryjí kolekční **Nebavilo / nebudu shánět**. Schéma
+SQLite se nezměnilo a nebyla potřeba offline migrace. Sémantika je ověřena
+syntetickými testy; produkce prošla smoke testem bez POST a bez změn metadat.
+
+**Historické datové nálezy – vyhodnoceny v H.** Diagnóza potvrdila, že
+16 českých externích titulků `confirmed_no_match` bez video targetu je
+konzistentní evidence, nikoli 16 chyb: 12 odpovídá chybějícím standardním
+epizodám, 3 chybějícím OVA a 1 (One Punch Man) vyžaduje případné ruční
+ověření konkrétního vydání. Z 11 providerových rozdílů je 6 skutečně
+nekompletních sezón (24 chybějících standardních epizod), High School DxD
+HERO vyřešilo H2 a u zbylých 4 případů (1 Bonus, 3 OVA) diagnóza vysvětlila
+rozdíl celkem 9 chybějícími doplňky. Uživatel rozhodl, že tyto doplňky nyní nejsou součástí
+povinného sledování úplnosti. Vydání One Punch Man zůstává k případnému
+ručnímu posouzení a není blockerem uzavření H.
+
+**Vědomě odložené.** Automatické vyhledávání nových sezón a pokračování
+patří do V7.5. P2C, canonical scanner routing, parser pro další tvary a
+gramatika Other zůstávají vedené v [V6.3](#v63--oddělení-logical-owner-identity-od-fyzické-cesty)
+a před V7 je projde krátké předimportní posouzení.
 Fyzický purge je nadále samostatně neschválený. Datované nálezy o externích
 titulcích, providerových počtech a dalších kvalitativních případech zůstávají
 v [checkpointu Pre-V6](PROJECT_STATUS.md#pre-v6-closure-checkpoint).
@@ -645,12 +710,18 @@ workflow a budoucí úplnost knihovny mají oddělený význam.
 
 ### Pořadí navazující práce
 
-H2 a H2-PERF jsou dokončené. Následuje samostatná read-only diagnóza V6.5-H,
-nejprve nesouladu 24 nekompletních položek a 6 chybějících epizod, poté
-ověření historických datových nálezů H → plánovaný CSV export E →
-zbývající pracovní rozhodnutí H → přehodnocení workflow B a další konsolidace
-testů G → příprava V7 (P2C, scanner routing a importní kontrakt). V7.5 řeší
-nová pokračování a Release Tracking.
+V6.5-H je uzavřená a samostatná etapa G zrušena (13. 12. 2026). Pořadí:
+
+1. **V6.5-E** – CSV export katalogu.
+2. **Krátké předimportní technické posouzení** existujících komponent,
+   zejména P2C, canonical routingu, scanneru, plánování a fyzických operací.
+3. **V6.5-B** – zjednodušení existujícího webového ovládání V6 a příprava
+   znovupoužitelných částí pro V7.
+4. **Dokumentační uzavření V6.5.**
+5. **Zahájení V7** – ruční import.
+
+Další velký projekt přípravy importu nevzniká. V7.5 řeší nová pokračování
+a Release Tracking.
 
 ## V7 – Bezpečný import a deduplikace
 

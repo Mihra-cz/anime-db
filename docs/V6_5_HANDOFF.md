@@ -6,12 +6,59 @@ Tento dokument předává aktuální práci ve V6.5 a zachovává kontext uzavř
 
 ## Aktuální předání — 13. 12. 2026
 
-Nexus běží na `5e9f308e92e319a82c1397de90250459fb33725a` s image
+**V6.5-H je uzavřená.** Nexus běží na
+`716a308c50c90f449ed498251e5145ac5a699008` s image `anime-db:v6-716a308`
+a Approved V2 `generation-63daf7224f8d475c0b8a4e0a`. Schema v9, integrita OK,
+0 porušení FK, SQLite beze změny a bez migrace. Guard NORMAL, NAS CIFS RO,
+RW mount odpojený, koordinátor neaktivní. SHA katalog 5 737 / 5 737, hash
+worker i timer neaktivní, timer `disabled`. `/`, `/health` a `/completeness`
+vrací HTTP 200 a NexusSTAT hlásí `ANIMEDB OK`.
+[Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
+
+**H1, H2, H2-PERF a H3-FIX jsou dokončené a nasazené.**
+
+- **H1** sjednotila souhrny Completeness. Produkce má 211 částí: 205
+  kompletních, 6 nekompletních, 0 k ověření a 24 chybějících standardních
+  epizod. Stránka ukazuje „Nekompletní sezóny a části (6) · Chybí 24 epizod“
+  a homepage používá stejnou sémantiku. Ručně kompletní část se do souhrnů
+  nepočítá, automatické mezery zůstávají v detailu.
+- **H2** ukládá ruční autoritu úplnosti. HERO má 12 standardních epizod
+  a 1 ručně potvrzený Special, tedy 13/13 a stav Kompletní.
+- **H2-PERF** oddělila běžné zápisy H2/D2 od úplného historického V6 guardu.
+  Guard zůstává pro relevantní operace reorganizace.
+- **H3-FIX** stabilizovala ruční rozhodnutí při kosmetické aktualizaci
+  metadat, opětovném potvrzení stejné vazby AniList a přidání samostatných
+  doplňků. Po skutečné změně věcného rozsahu se rozhodnutí H2 deaktivují
+  a návrat hodnoty je neobnoví. Sémantika je ověřena synteticky; produkce
+  prošla smoke testem bez POST a bez změn metadat.
+
+**Historické nálezy jsou vyhodnocené.** 16 CZ `confirmed_no_match` je
+konzistentní evidence (12 chybějících standardních epizod, 3 OVA, 1 One Punch
+Man k případnému ručnímu posouzení). Z 11 providerových rozdílů je 6 skutečně
+nekompletních sezón, HERO vyřešilo H2 a 1 Bonus se 3 OVA jsou mimo povinné
+sledování. Samostatné OVA, Special, Bonus a shorts nevytvářejí povinnost
+doplnění; nová pokračování patří do V7.5.
+
+**Předchozí release pro návrat** je `2ba4fd4` s image `anime-db:v6-2ba4fd4`.
+Oba releasy používají schema v9 a podporují tabulku H2, návrat nevyžaduje
+rollback H2. [Postup návratu](../deploy/nexus/docs/COMPLETENESS_DECISIONS.md#návrat-mezi-releasy-s-podporou-h2)
+Runbook aktualizace mění obě image reference override (`app` a `hash-catalog`)
+i image koordinátoru. [Aktualizace release](../deploy/nexus/docs/RELEASE_UPDATE.md)
+
+Samostatná etapa G je zrušena; cílené testování a odstraňování skutečných
+duplicit v testech pokračuje běžně při vývoji. Další práce: CSV export E →
+krátké předimportní technické posouzení → zjednodušení ovládání B →
+dokumentační uzavření V6.5 → zahájení V7.
+[Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
+
+## Předání po H2-PERF — historický stav k 13. 12. 2026
+
+Nexus běžel na `5e9f308e92e319a82c1397de90250459fb33725a` s image
 `anime-db:v6-5e9f308` a Approved V2 `generation-0bec2f08f34aaa9124ab7f1f`.
 Schema v9, integrita OK, 0 porušení FK, bez migrace. Guard NORMAL, NAS CIFS
 RO, RW mount odpojený, koordinátor neaktivní. SHA katalog 5 737 / 5 737,
 hash worker i timer neaktivní, timer `disabled`. `/`, `/health`
-a `/completeness` vrací HTTP 200 a NexusSTAT hlásí `ANIMEDB OK`.
+a `/completeness` vracely HTTP 200 a NexusSTAT hlásil `ANIMEDB OK`.
 [Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-h2-perf--13-12-2026)
 
 **H2 je dokončené a nasazené.** Ruční autorita úplnosti má dvě nezávislé,
@@ -34,12 +81,8 @@ vyžaduje nejdřív `--rollback-authorities`.
 Runbook aktualizace mění obě image reference override (`app` a `hash-catalog`)
 i image koordinátoru. [Aktualizace release](../deploy/nexus/docs/RELEASE_UPDATE.md)
 
-Další práce je samostatná **read-only diagnóza V6.5-H**. Nejprve vysvětlit
-nesoulad 24 nekompletních položek a 6 chybějících epizod, který uživatel
-nahlásil; ani jeden počet není nezávisle ověřený. Potom ověřit aktuálnost
-historických datových nálezů. Následují plánovaný CSV export E, zbývající
-pracovní rozhodnutí H, otevřené B/G a příprava V7.
-[Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
+Předání plánovalo read-only diagnózu V6.5-H. Ta vedla k H1 a H3-FIX
+a k uzavření H; nesoulad „24 vs 6“ je vysvětlený.
 
 ## Předání po F4 — historický stav k 12. 12. 2026
 
@@ -224,17 +267,21 @@ stručné úplné předání.
 ## 5. Navazující práce V6.5
 
 Stavy etap a pořadí práce udržuje [ROADMAP](ROADMAP.md#v65--údržba-ux-výkon-a-práce-s-katalogem).
-H2 a H2-PERF jsou uzavřené. Prvním dalším krokem v H je read-only diagnóza
-nesouladu počtů v Completeness, potom porovnání historických případů
-s aktuální evidencí.
-[Historické datové nálezy](PROJECT_STATUS.md#pre-v6-closure-checkpoint)
+V6.5-H je uzavřená (H1, H2, H2-PERF, H3-FIX) a samostatná etapa G zrušena.
+Pořadí: CSV export E → krátké předimportní technické posouzení existujících
+komponent (P2C, canonical routing, scanner, plánování a fyzické operace) →
+zjednodušení ovládání B → dokumentační uzavření V6.5 → zahájení V7. Další
+velký projekt přípravy importu nevzniká.
+[Vyhodnocené historické nálezy](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
 
 ## 6. UX filozofie a návaznost na V7
 
 Technická evidence má zůstat u workflow. Jméno správce se zadá jednou
 a používá se od snapshotu a Warning Review až po E7, E7H a report. Správce
-ručně vytvoří a uzamkne DSM snapshot a zvolí „Vytvořil jsem“. Ruční
-potvrzení se eviduje jako ruční. Výluka, SHA a technické identifikátory se
+ručně vytvoří a uzamkne DSM snapshot a zaškrtne „Potvrzuji, že jsem vytvořil
+a uzamkl snapshot v Synology DSM.“ Teprve potom se zpřístupní **Pokračovat**,
+pokud jsou splněny ostatní relevantní podmínky. Checkbox je lidské potvrzení,
+nikoli technický důkaz existence snapshotu, a eviduje se jako ruční. Výluka, SHA a technické identifikátory se
 vyhodnocují bez opisování. Reorganizace a odstranění všech způsobilých
 prázdných adresářů mají po jednom zřetelném potvrzení. Manifest binding,
 SQLite backup, skutečný snapshot a journal zůstávají součástí provozu.
@@ -244,6 +291,16 @@ potvrzených skutečností.** AnimeDB spravuje osobní knihovnu. Skutečné dato
 invarianty zachováváme a další krok přidáváme jen s prokázaným přínosem.
 Správce znovu nezadává jméno, SHA, ID snapshotu ani potvrzenou provozní
 výluku. Pravidlo platí ve V6.5 a jako návrhový princip i ve V7.
+
+**Závazný směr V6.5-B.** B skutečně upraví existující webové ovládání V6,
+nejen návrh pro V7: odstraní opakovaná potvrzení, opisování SHA, kódů ze
+Synology a technických ID, opakované zadávání jména správce a zbytečné
+mezikroky. Technické kontroly, které aplikace dokáže provést sama, běží
+automaticky; konkrétní plán fyzických změn má jedno přehledné schválení.
+Ochrany souborů, SQLite, záloha a bezpečný STOP zůstávají. Historická
+kontrolní režie V6 se nepřenáší na běžné operace V7. Celkový grafický
+redesign webu je samostatná etapa až po funkčním importu V7.
+[ROADMAP B](ROADMAP.md#v65-b--zjednodušení-webového-ovládání-reorganizace)
 
 [V7](V7_IMPORT_WORKFLOW.md) bude samostatný ručně řízený import z
 `Anime/IMPORT`. Využije postupný SHA katalog, efektivnější scanner a
@@ -277,12 +334,16 @@ Před návrhem ověř aktuální SHA živého GitHub main
 její skutečný backlog V6.5, PROJECT_STATUS a datovaný closure report.
 
 Výchozí produkční stav k 13. 12. 2026 je commit
-5e9f308e92e319a82c1397de90250459fb33725a, image anime-db:v6-5e9f308
-a Approved V2 generation-0bec2f08f34aaa9124ab7f1f.
-V6.5-F1–F4, servisní stránka H, H2 a H2-PERF jsou nasazené. SHA katalog je
-úplný a hash timer je disabled/inactive. H2 ukládá ruční autoritu úplnosti
-v tabulce completeness_authorities. H2-PERF oddělilo běžné SQLite zápisy
-od V6 guardu; guard zůstává při startu a v reorganizaci.
+716a308c50c90f449ed498251e5145ac5a699008, image anime-db:v6-716a308
+a Approved V2 generation-63daf7224f8d475c0b8a4e0a.
+V6.5-A, C, D, F a H jsou dokončené a nasazené; samostatné G je zrušené.
+SHA katalog je úplný a hash timer je disabled/inactive. Completeness má
+6 nekompletních částí a 24 chybějících standardních epizod; homepage
+i /completeness používají stejné souhrny. H2 ukládá ruční autoritu úplnosti
+v tabulce completeness_authorities, H3-FIX ji stabilizovala při kosmetických
+změnách metadat. H2-PERF oddělilo běžné SQLite zápisy od V6 guardu; guard
+zůstává při startu a v reorganizaci. Samostatné OVA, Special a Bonus nejsou
+povinně sledovaným obsahem.
 Automatická aktivace F4 po nové skutečné produkční E7 nebyla end-to-end ověřena
 a zobrazení údržby novou servisní stránkou při odstávce také ne.
 Podrobnosti jsou v datovaném checkpointu PROJECT_STATUS.
@@ -294,10 +355,9 @@ Codex také provádí schválené provozní kroky.
 Každý prompt pro agenta napiš celý do kódového bloku, s označením
 PŘEDAT: CODEX nebo PŘEDAT: CLAUDE. Každá úprava znamená celý nový prompt.
 
-Další práce je samostatná read-only diagnóza V6.5-H. Nejprve vysvětli
-nesoulad 24 nekompletních položek a 6 chybějících epizod v Completeness;
-ani jeden počet zatím není nezávisle ověřený. Potom ověř historické datové
-nálezy podle checkpointu Pre-V6 v PROJECT_STATUS. Dříve než navrhneš opravy,
-zjisti, které případy jsou stále aktuální. Chraň produkční SQLite, média, schválenou evidenci
-a NexusSTAT. Produkční reorganizace V6 je uzavřená.
+Další práce je V6.5-E – CSV export katalogu podle ROADMAP. Potom krátké
+předimportní technické posouzení, zjednodušení ovládání B podle závazného
+směru v ROADMAP, dokumentační uzavření V6.5 a zahájení V7. Chraň produkční
+SQLite, média, schválenou evidenci a NexusSTAT. Produkční reorganizace V6
+je uzavřená.
 ```

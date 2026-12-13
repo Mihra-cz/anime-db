@@ -59,10 +59,65 @@ vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
 `e8b0a9b` s webovým hotfixem dokládá
 [produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
+### Nexus po V6.5-H3-FIX — 13. 12. 2026
+
+Stav podle produkčního reportu k nasazení H3-FIX (PASS). Tímto releasem
+je V6.5-H uzavřená. Téhož dne předcházelo nasazení H1 (`2ba4fd4`).
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Commit [716a308c50c90f449ed498251e5145ac5a699008](https://github.com/Mihra-cz/anime-db/commit/716a308c50c90f449ed498251e5145ac5a699008), image `anime-db:v6-716a308` (`sha256:9a3a901bd54362f1175381049e25327e9b2d57bb44707a04d2d15445a187e064`), Approved V2 `generation-63daf7224f8d475c0b8a4e0a` s manifestem `fa913361216fe99765dfeac3a8f99e4e553f35ef9897c31f30fce99a59cb2187`. Odstávka 78 s. Rollback nebyl potřeba. |
+| Předchozí release | Commit [2ba4fd4acba56f0461c05533d4887287113194c0](https://github.com/Mihra-cz/anime-db/commit/2ba4fd4acba56f0461c05533d4887287113194c0), image `anime-db:v6-2ba4fd4`. Obě verze používají schema v9 a podporují existující tabulku H2. |
+| SQLite | Schema v9, integrita OK, 0 porušení FK, beze změny a bez migrace. Záloha před změnou `/srv/nexus/appdata/anime-db/backups/pre-change/anime-pre-h3-fix-716a308-20261213T210922Z.db` (SHA-256 `ade3f90849be2cf51752b4278ec8b26060f85aeaeda8b4f9d08b5061a8bbd8a5`). |
+| Provoz | Guard NORMAL, NAS CIFS read-only, RW mount knihovny odpojený, koordinátor neaktivní. App i edge běží, restart count 0. |
+| SHA-256 | Katalog 5 737 / 5 737. Hash worker neaktivní, timer `disabled/inactive`. |
+| Web a monitoring | `/`, `/health` a `/completeness` vrátily HTTP 200. NexusSTAT hlásí `ANIMEDB OK` (22:22:07 CET). |
+| Completeness | 211 částí: 205 kompletních, 6 nekompletních, 0 k ověření, 24 chybějících standardních epizod. Stránka zobrazuje „Nekompletní sezóny a části (6) · Chybí 24 epizod“. HERO zůstává 13/13 Kompletní. |
+
+**Souhrny Completeness (H1).** Homepage i `/completeness` používají stejnou
+sémantiku: počet nekompletních částí a součet chybějících standardních
+epizod těchto částí. Ručně kompletní část se do obou souhrnů nezapočítává,
+ale její automatické mezery zůstávají viditelné v detailu. Po návratu na
+automatiku se znovu započítá. Na stránce se souhrn počítá po vyhledávacím
+filtru a před stránkováním.
+
+**Stabilita ručních rozhodnutí (H3-FIX).** Kosmetická aktualizace metadat
+(název, synopsis, artwork a jiná popisná pole) zachová platné pracovní stavy
+D2 i rozhodnutí H2; přenos D2 na nový otisk probíhá v téže SQLite transakci
+a týká se jen rozhodnutí platných těsně před aktualizací. Opětovné potvrzení
+stejné nepřerušené vazby AniList zachová `verified_at` i platná rozhodnutí.
+Přepnutí AniList ID, odpojení a nové potvrzení nebo změna počtu epizod,
+formátu či stavu vydávání deaktivuje rozhodnutí H2 (`active = 0`). Návrat
+původní hodnoty je neobnoví a platí až nové ruční potvrzení; historické
+řádky D2 i H2 zůstávají uložené. Kolekční **Nebavilo / nebudu shánět** je
+vázané jen na hlavní části (Season, Part, Cour); přidání OVA, Special nebo
+Bonusu je neskryje, nová hlavní část vyžaduje nové potvrzení. Starší uložené
+otisky kolekcí s doplňky zůstávají platné.
+
+**Rozsah ověření H3-FIX.** Uvedená sémantika je ověřena syntetickými testy
+na dočasných databázích, včetně nové SQLite session a nové instance aplikace.
+Produkční ověření je smoke test nasazení; na produkci neproběhl žádný POST
+ani změna metadat.
+
+**Schválený rozsah Completeness.** Sleduje se úplnost standardních epizod
+existujících Season, Part a Cour. Samostatná OVA, Special, Bonus, shorts
+a technické materiály nevytvářejí povinnost doplnění. Existující ruční
+potvrzení H2 pro konkrétní doplněk zůstává. Nová pokračování řeší V7.5.
+[Doménová pravidla](ROADMAP.md#schválený-směr--completeness-v65--release-tracking-v75)
+
+**Vyhodnocení historických nálezů (k 13. 12. 2026).** 16 českých externích
+titulků `confirmed_no_match` bez video targetu je konzistentní evidence:
+12 odpovídá chybějícím standardním epizodám, 3 chybějícím OVA a 1 (One Punch
+Man) čeká na případné ruční posouzení konkrétního vydání. Z 11 providerových
+rozdílů je 6 skutečně nekompletních sezón s 24 chybějícími standardními
+epizodami, HERO vyřešilo H2 a u zbylých 4 případů (1 Bonus, 3 OVA) diagnóza
+vysvětlila rozdíl celkem 9 chybějícími doplňky mimo povinné sledování.
+
 ### Nexus po V6.5-H2-PERF — 13. 12. 2026
 
-Stav podle produkčního reportu k nasazení H2-PERF. H2 bylo nasazeno téhož
-dne jako release `bddd37d` a H2-PERF jej nahradilo bez migrace databáze.
+Historický stav podle produkčního reportu k nasazení H2-PERF. H2 bylo nasazeno
+téhož dne jako release `bddd37d` a H2-PERF jej nahradilo bez migrace databáze.
+Aktuální release uvádí [checkpoint H3-FIX](#nexus-po-v65-h3-fix--13-12-2026).
 
 | Oblast | Ověřený stav |
 | --- | --- |
@@ -103,7 +158,7 @@ Produkční ARM64 POST měřen nebyl.
 
 Historický stav podle závěrečného produkčního reportu k nasazení F4
 a servisní stránky. Aktuální release uvádí
-[checkpoint H2-PERF](#nexus-po-v65-h2-perf--13-12-2026).
+[checkpoint H3-FIX](#nexus-po-v65-h3-fix--13-12-2026).
 
 | Oblast | Ověřený stav |
 | --- | --- |
@@ -227,7 +282,8 @@ Closure neznamená nulový backlog. Vědomě otevřené zůstává:
 - **Historický konec V6 – nyní Completeness V6.5 / Release Tracking V7.5:** 16 CZ externích titulků `confirmed_no_match`
   bez video targetu; 11 titulů, kde provider uvádí více epizod než lokální
   knihovna; chybějící standardní epizody a další completeness / Release
-  Tracking evidence.
+  Tracking evidence. Vyhodnocení k 13. 12. 2026 uvádí
+  [checkpoint H3-FIX](#nexus-po-v65-h3-fix--13-12-2026).
 - **INFO / quality backlog:** doporučení k ověření hardsubu, kandidáti metadat
   s nízkým skóre, čínský dabing, Re:Zero Director's Cut s kandidáty pod ručním
   `unavailable`, `soft_long_flat_series` a latentní nálezy O2–O5.
@@ -1508,10 +1564,10 @@ Kontrolní opory: [performance invariants](../tests/test_performance_invariants.
 
 ## Současná omezení a nevyřešené oblasti
 
-- Completeness: nesoulad 24 nekompletních položek a 6 chybějících epizod
-  nahlášený uživatelem není vysvětlen. Šablona zobrazuje `result.missing.total`
-  jako počet nekompletních částí. Žádný z obou počtů není nezávisle ověřeným
-  produkčním součtem; nález čeká na read-only diagnózu V6.5-H.
+- Completeness: konkrétní vydání One Punch Man u jednoho CZ externího
+  titulku `confirmed_no_match` zůstává k případnému ručnímu posouzení.
+  Samostatné OVA, Special a Bonus nejsou součástí povinného sledování
+  úplnosti; automatické hledání nových sezón a pokračování patří do V7.5.
   [ROADMAP](ROADMAP.md#v65-h--ostatní-odložené-položky)
 - AniList search/fetch a cover cache fungují, ale provider `fetch_relations`
   a samostatné `fetch_artwork` jsou neimplementovaná rozhraní. Neexistuje
@@ -1519,7 +1575,8 @@ Kontrolní opory: [performance invariants](../tests/test_performance_invariants.
 - Provider episode count nemusí odpovídat lokálnímu standardnímu scope.
   Referenční systémový případ je HERO s Episode 0 zahrnutou v provider count,
   zatímco lokálně je oddělená; obdobné Special/shorts případy nelze opravit
-  pouhým porovnáním fyzického počtu. Aktuální externí data tím nejsou znovu ověřena.
+  pouhým porovnáním fyzického počtu. HERO řeší ruční potvrzení pokrytí H2;
+  zbylé doplňky mimo povinné sledování se nepotvrzují automaticky.
 - `covered-by-parent` není implementováno. `not_required` řeší metadata workflow,
   nepřičítá child k parent count a nepotvrzuje úplnost knihovny.
 - Supplementary singleton bez čísla, neurčené varianty a nejednoznačný season

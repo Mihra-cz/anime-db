@@ -44,9 +44,10 @@ se odvozuje z lokálního katalogu.
 ## V6.5-H2 – ruční autorita úplnosti
 
 H2 přidává volitelnou tabulku `completeness_authorities` v rámci schématu v9.
-**Na Nexusu je nainstalovaná od 13. 12. 2026** s releasem `bddd37d`; následný
-release `5e9f308` (H2-PERF) ji převzal bez migrace.
-[Produkční checkpoint](../../../docs/PROJECT_STATUS.md#nexus-po-v65-h2-perf--13-12-2026)
+**Na Nexusu je nainstalovaná od 13. 12. 2026** s releasem `bddd37d`. Následné
+releasy `5e9f308` (H2-PERF), `2ba4fd4` (H1) a `716a308` (H3-FIX) ji převzaly
+bez migrace.
+[Produkční checkpoint](../../../docs/PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
 Instalace použila stejný offline nástroj a stejné locky jako D2, se
 samostatným přepínačem:
 
@@ -56,18 +57,38 @@ python -m app.tools.completeness_schema --database /data/anime.db --state-dir /s
 
 Doplňkové pokrytí váže jednu místní logickou položku na potvrzený rozsah
 Season/Part. Ruční kompletnost ukládá důvod a mění výsledný stav.
-Completeness dál zobrazuje stav automatiky i doložené mezery. Při změně
-identity zůstává řádek uložený a vyžaduje nové potvrzení. Ruční zrušení uchovává
-historický řádek jako neaktivní. Instalace zachovává tabulku a pracovní stavy D2.
+Completeness dál zobrazuje stav automatiky i doložené mezery. Ruční zrušení
+uchovává historický řádek jako neaktivní. Instalace zachovává tabulku a pracovní
+stavy D2.
 
-### Návrat mezi `5e9f308` a `bddd37d`
+Od H3-FIX (`716a308`) platí pro životní cyklus rozhodnutí:
 
-Oba releasy tabulku H2 podporují. Běžný návrat podle
+- kosmetická aktualizace metadat a opětovné potvrzení stejné nepřerušené vazby
+  AniList ponechají rozhodnutí H2 aktivní a pracovní stavy D2 v téže transakci
+  převedou na nový otisk;
+- přepnutí AniList ID, odpojení vazby a změna počtu epizod, formátu nebo stavu
+  vydávání nastaví aktivní řádky H2 dané části na `active = 0`; návrat původní
+  hodnoty je neobnoví a platí až nové ruční potvrzení;
+- kolekční rozhodnutí se váže jen na hlavní části (Season, Part, Cour), takže
+  přidání OVA, Special nebo Bonusu je neskryje.
+
+Tyto změny nemění schéma a nevyžadují offline migraci.
+
+### Návrat mezi releasy s podporou H2
+
+Releasy `bddd37d`, `5e9f308`, `2ba4fd4` a `716a308` tabulku H2 podporují.
+Aktuálním bodem návratu z `716a308` je `2ba4fd4`. Běžný návrat podle
 [runbooku aktualizace](RELEASE_UPDATE.md#e-návrat-k-předchozí-verzi)
 proto tabulku `completeness_authorities` neodstraňuje ani nevyžaduje
 `--rollback-authorities`. Rozhodnutí H2 zůstanou aktivní.
 Nepoužívejte `--rollback-authorities` ani `--rollback` jako součást takového
 návratu. Postup níže platí pouze pro skutečně starší image bez podpory H2.
+
+Releasy před `716a308` nemají ochrany H3-FIX. Řádky H2 deaktivované v `716a308`
+zůstanou neaktivní. Kolekční rozhodnutí uložené v `716a308` u kolekce
+s doplňkovými částmi starší release podle kódu nezobrazí; řádek zůstane
+uložený a po návratu na `716a308` opět platí. Kosmetická aktualizace metadat
+ve starším releasu znovu skryje pracovní stavy D2.
 
 ### Ruční návrat na image `anime-db:v6-da4b282`
 
