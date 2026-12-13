@@ -7,13 +7,64 @@ from app.models import CatalogTitle, ExternalSubtitle, FileHash, UnresolvedExter
 from test_completeness import add_video, make_title, page, web
 
 
-def test_overview_finds_all_seven_missing_parts_before_paging(web):
+def test_overview_finds_all_seven_missing_parts_before_paging(web, monkeypatch):
+    from app.tools.completeness_schema import migrate_authority_schema
+
     client, sessions = web
     with sessions.begin() as session:
+        session.connection().exec_driver_sql("PRAGMA user_version=9")
+        for i, expected in ((23, 3), (54, 2)):
+            title = make_title(session, name=f"Series {i:03d}", expected=expected)
+            session.add(add_video(title, "01.mkv", 1))
+    migrate_authority_schema(sessions.kw["bind"])
+
+    homepage = client.get("/")
+    assert "<strong>2</strong> nekompletních částí" in homepage.text
+    assert "Chybí <strong>3</strong> epizod" in homepage.text
+    overview = page(client)
+    assert "(2) · Chybí 3 epizody" in overview.text
+    first_gap, second_gap = overview.context["result"].missing.rows
+    assert (first_gap.missing_count, second_gap.missing_count) == (2, 1)
+
+    authority_url = f"/completeness/titles/{first_gap.title_id}/authority"
+    saved = client.post(
+        authority_url,
+        data={"action": "manual", "authority": first_gap.authority_token, "reason": "Ověřeno"},
+        follow_redirects=False,
+    )
+    assert saved.status_code == 303
+    homepage = client.get("/")
+    assert "<strong>1</strong> nekompletních částí" in homepage.text
+    assert "Chybí <strong>1</strong> epizod" in homepage.text
+    assert "(1) · Chybí 1 epizoda" in page(client).text
+
+    filtered = page(client, q="Series 023")
+    assert "(0) · Chybí 0 epizod" in filtered.text
+    assert ">Kompletní (ručně)</span>" in filtered.text
+    assert ">E02–E03</strong>" in filtered.text
+    manual, = filtered.context["result"].other.rows
+    assert (manual.status, manual.automatic_status, manual.missing) == (
+        "complete", "incomplete", ("E02–E03",),
+    )
+
+    restored = client.post(
+        authority_url,
+        data={"action": "automatic", "authority": manual.authority_token},
+        follow_redirects=False,
+    )
+    assert restored.status_code == 303
+    homepage = client.get("/")
+    assert "<strong>2</strong> nekompletních částí" in homepage.text
+    assert "Chybí <strong>3</strong> epizod" in homepage.text
+    assert "(2) · Chybí 3 epizody" in page(client).text
+
+    with sessions.begin() as session:
         for i in range(211):
+            if i in (23, 54):
+                continue
             gap = i % 31 == 23
             title = make_title(
-                session, name=f"Series {i:03d}", expected=2, confirmed=i != 210,
+                session, name=f"Series {i:03d}", expected=3 if gap else 2, confirmed=i != 210,
             )
             session.add(add_video(title, "01.mkv", 1))
             if not gap:
@@ -21,11 +72,12 @@ def test_overview_finds_all_seven_missing_parts_before_paging(web):
 
     first = page(client)
     result = first.context["result"]
-    assert re.search(r'<details[^>]+open[^>]*>\s*<summary[^>]*>\s*Chybějící epizody', first.text)
+    assert re.search(r'<details[^>]+open[^>]*>\s*<summary>\s*Nekompletní sezóny a části', first.text)
+    assert "(7) · Chybí 13 epizod" in first.text
     assert 'id="other-parts" open' not in first.text
     assert len(result.missing.rows) == 7
     assert result.missing.total_pages == 1
-    assert all(row.status == "incomplete" and row.missing == ("E02",) for row in result.missing.rows)
+    assert all(row.status == "incomplete" for row in result.missing.rows)
     missing_ids = {row.title_id for row in result.missing.rows}
     other_ids = set()
     for number in range(1, 6):
@@ -41,9 +93,16 @@ def test_overview_finds_all_seven_missing_parts_before_paging(web):
     assert len(filtered.other.rows) == 9
     assert "Žádné prokazatelně chybějící epizody." in page(client, q="Series 000").text
     homepage = client.get("/")
-    assert "Chybí <strong>7</strong> epizod" in homepage.text
+    assert "Chybí <strong>13</strong> epizod" in homepage.text
     assert "<strong>7</strong> nekompletních částí" in homepage.text
     assert "<strong>1</strong> částí k ověření" in homepage.text
+
+    with monkeypatch.context() as pagination:
+        pagination.setattr("app.completeness.PAGE_SIZE", 5)
+        second = page(client, missing_page=2)
+        missing = second.context["result"].missing
+        assert missing.page == 2 and len(missing.rows) == 2
+        assert "(7) · Chybí 13 epizod" in second.text
 
 
 def test_cache_refreshes_after_catalog_changes_in_same_and_other_connection(web, monkeypatch):

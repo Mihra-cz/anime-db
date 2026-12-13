@@ -126,6 +126,7 @@ class CompletenessPage:
     missing: CompletenessSection
     other: CompletenessSection
     query: str
+    episodes_missing: int
 
     @property
     def rows(self) -> tuple[CompletenessRow, ...]:
@@ -145,7 +146,9 @@ class CompletenessSummary:
 
 def completeness_summary(rows: tuple[CompletenessRow, ...]) -> CompletenessSummary:
     return CompletenessSummary(
-        episodes_missing=sum(row.missing_count for row in rows),
+        episodes_missing=sum(
+            row.missing_count for row in rows if row.status == "incomplete"
+        ),
         incomplete_parts=sum(row.status == "incomplete" for row in rows),
         review_parts=sum(row.status == "review" for row in rows),
     )
@@ -636,6 +639,7 @@ def load_completeness_page(
         if not search or any(search in value for value in row.search_values):
             (missing if row.status == "incomplete" else other).append(row)
 
+    episodes_missing = sum(row.missing_count for row in missing)
     missing_section = _section(missing, missing_page)
     other_section = _section(other, page)
     enriched = _with_subtitles(session, missing_section.rows + other_section.rows)
@@ -643,4 +647,6 @@ def load_completeness_page(
     def with_subtitles(section):
         return replace(section, rows=tuple(enriched.get(row.title_id, row) for row in section.rows))
 
-    return CompletenessPage(with_subtitles(missing_section), with_subtitles(other_section), query)
+    return CompletenessPage(
+        with_subtitles(missing_section), with_subtitles(other_section), query, episodes_missing,
+    )

@@ -165,7 +165,10 @@
 {% endmacro %}
 
 <details class="panel completeness-section" id="missing-episodes" open>
-  <summary>Chybějící epizody <span class="completeness-section-count">({{ result.missing.total }})</span></summary>
+  {% set count = result.episodes_missing %}
+  <summary>Nekompletní sezóny a části
+    <span class="completeness-section-count">({{ result.missing.total }}) · Chybí {{ count }} {{ 'epizoda' if count == 1 else 'epizody' if 2 <= count <= 4 else 'epizod' }}</span>
+  </summary>
   {{ table(result.missing, 'Žádné prokazatelně chybějící epizody.', missing_page_url, 'Stránkování nekompletních částí') }}
 </details>
 
