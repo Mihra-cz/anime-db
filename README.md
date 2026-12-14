@@ -218,6 +218,30 @@ samostatné schválení každého běhu a provozní výluku. Schválený běh 22
 je doložený v [produkčním uzavření V6](docs/V6_PRODUCTION_CLOSURE_2026-11-22.md).
 Přehled Completeness (V6.5) je nasazený na Nexusu.
 
+## Export katalogu do CSV
+
+V přehledu **Katalog kolekcí** vyberte **Exportovat katalog do CSV**. Stáhne
+se celý uložený katalog v aktuální jazykové volbě názvů. Soubor
+`AnimeDB-RRRR-MM-DD.csv` používá UTF‑8 s BOM a středník pro Excel a
+LibreOffice Calc.
+
+- Každá evidovaná část má vlastní řádek. Počty vycházejí z logických identit.
+  Varianty, úplné sady Media Parts a potvrzené kopie počet nenavyšují.
+  Sloupce pro filmy a doplňky uvádějí dostupný obsah a jeho typy.
+- Očekávaný počet a doložené mezery přebírá export z Completeness. Prázdná
+  hodnota značí neurčený rozsah, mezery nebo nepoužitelný údaj. Ruční
+  úplnost a potvrzené doplňkové pokrytí H2 mají vlastní sloupce.
+  Samostatné OVA, Special, Bonus a ostatní doplňky mají stav **Nehodnotí se**.
+- Pokrytí externí češtinou a slovenštinou vyžaduje kompatibilní titulek pro
+  všechny segmenty alespoň jedné varianty položky. Potvrzené a automatické
+  pokrytí, kandidáti a nekompatibilní páry jsou rozlišené. Ruční **Sháním**
+  a **Neexistují** zůstávají společné pro CZ/SK. Interní jazyky a hardsub
+  mají vlastní sloupce. Nepřiřazené titulky mají souhrnný řádek podle jazyka
+  a stavu z Kontroly médií.
+- Historie D2 a H2 uvádí neúčinná rozhodnutí pouze u stávajícího dohledatelného
+  vlastníka. V exportu jsou uživatelské souhrny bez technických identifikátorů,
+  cest a snapshotů.
+
 ## Chování skenu
 
 - Přeskakuje `#recycle`, `@eaDir` a adresáře začínající tečkou.

@@ -20,7 +20,9 @@
   <a class="stat-link" href="/catalog/unknown{% if q %}?q={{ q|urlencode }}{% endif %}"><article><strong>{{ totals.unknown }}</strong><span>S neznámými titulky</span></article></a>
   <a class="stat-link" href="/catalog/all{% if q %}?q={{ q|urlencode }}{% endif %}"><article><strong>{{ totals.total }}</strong><span>Celkem videí</span></article></a>
 </section>
-<section class="panel logical-catalog"><h2>Katalog kolekcí</h2>
+<section class="panel logical-catalog">
+<div class="heading"><h2>Katalog kolekcí</h2>
+<a class="button-secondary" href="{{ url_for('catalog_csv').path }}">Exportovat katalog do CSV</a></div>
 <p>Otevřete příslušnou kontrolu přímo ze stavového odznaku nebo přejděte na <a href="/hierarchy-review">Kontrolu hierarchie</a>. Počty a technická cesta jsou u každého anime rozbalitelné.</p>
 <div class="table-wrap"><table class="responsive-cards catalog-workbench"><thead><tr>
 <th><a class="sort-link" href="{{ sort_url('title') }}">Anime{% if sort == 'title' %} {{ '▲' if direction == 'asc' else '▼' }}{% endif %}</a></th>

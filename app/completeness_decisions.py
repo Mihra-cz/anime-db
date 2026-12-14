@@ -208,7 +208,7 @@ def collection_authority(collection: CatalogCollection) -> str:
     return json.dumps(identity, sort_keys=True, separators=(",", ":"))
 
 
-def _collection_authority_matches(stored: str, current: str) -> bool:
+def collection_decision_authority_matches(stored: str, current: str) -> bool:
     if stored == current:
         return True
     try:
@@ -292,7 +292,7 @@ def load_collection_decisions(
     ))
     return {
         collection_id: state for collection_id, authority, state in rows
-        if _collection_authority_matches(authority, authorities[collection_id])
+        if collection_decision_authority_matches(authority, authorities[collection_id])
     }
 
 
@@ -330,6 +330,6 @@ def save_decision(
         if title_id == 0:
             matching = [
                 stored for stored in session.scalars(select(DECISIONS.c.authority).where(*scope))
-                if _collection_authority_matches(stored, authority)
+                if collection_decision_authority_matches(stored, authority)
             ]
         session.execute(delete(DECISIONS).where(*scope, DECISIONS.c.authority.in_(matching)))

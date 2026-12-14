@@ -469,7 +469,7 @@ def _build_inventory(
     )).unique().all()
     videos = session.scalars(select(Video).where(or_(
         Video.catalog_collection_id.in_(collection_ids), Video.catalog_title_id.in_(selected_title_ids),
-    )).options(*_video_identity_loaders())).all()
+    )).options(*video_identity_loaders())).all()
     videos_by_title: dict[int, list[Video]] = defaultdict(list)
     videos_by_collection: dict[int, list[Video]] = defaultdict(list)
     collection_identity_reasons: dict[int, list[str]] = defaultdict(list)
@@ -541,7 +541,7 @@ def _build_inventory(
     )
 
 
-def _video_identity_loaders():
+def video_identity_loaders():
     return (
         joinedload(Video.catalog_title).joinedload(CatalogTitle.collection),
         joinedload(Video.catalog_collection),
@@ -596,7 +596,7 @@ def _with_subtitles(
     by_title: dict[int, list[Video]] = defaultdict(list)
     by_id = {}
     for video in session.scalars(select(Video).where(Video.catalog_title_id.in_(title_ids)).options(
-        *_video_identity_loaders(),
+        *video_identity_loaders(),
         selectinload(Video.audio_tracks),
         selectinload(Video.internal_subtitles),
         selectinload(Video.external_subtitle_compatibilities).joinedload(

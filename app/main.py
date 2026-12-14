@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from datetime import date
 import json
 import logging
 from pathlib import Path, PurePosixPath
@@ -8,7 +9,7 @@ import time
 from urllib.parse import urlencode, urlparse
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, text
@@ -16,6 +17,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import joinedload, selectinload
 
 from .build_info import read_build_revision
+from .catalog_export import export_catalog_csv
 from .completeness import completeness_inventory, completeness_summary, install_completeness_cache
 from .completeness_web import install_completeness_routes
 from .library_status import hash_progress
@@ -1204,6 +1206,15 @@ def create_app(settings: Settings | None = None, *, maintenance=None) -> FastAPI
             httponly=True, samesite="lax",
         )
         return response
+
+    @app.get("/catalog/export.csv", response_class=Response)
+    def catalog_csv(request: Request):
+        with sessions() as session:
+            content = export_catalog_csv(session, get_preferred_title_language(request))
+        return Response(
+            content, media_type="text/csv",
+            headers={"Content-Disposition": f'attachment; filename="AnimeDB-{date.today().isoformat()}.csv"'},
+        )
 
     @app.get("/", response_class=HTMLResponse)
     def index(
