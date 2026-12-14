@@ -15,6 +15,7 @@ from .catalog import (
     natural_sort_key, reuse_episode_detections,
 )
 from .completeness import completeness_inventory, video_identity_loaders
+from .hierarchy_types import MAIN_CONTENT_PART_TYPES
 from .media_check import CZSK_SUBTITLE_LANGUAGES, build_media_check_evaluation
 from .models import CatalogCollection, CatalogTitle, ExternalSubtitleCompatibility, Video
 from .numbering import effective_video_numbering, is_confirmed_duplicate, logical_episode_partitions
@@ -27,7 +28,6 @@ HEADERS = (
 )
 UNSAFE_CELL = re.compile(r"^[\t\r\n]|^[\s\ufeff]*[=+\-@＝＋－＠]")
 PART_TYPES = frozenset({"part", "cour"})
-SEASON_TYPES = PART_TYPES | {"season"}
 SUPPLEMENTARY_TYPES = frozenset({"ova", "special", "bonus"})
 Lanes = tuple[tuple[Video, ...], ...]
 
@@ -72,30 +72,40 @@ def _complete_lanes(videos: tuple[Video, ...]) -> Lanes:
 def _supplementary_items(videos: list[Video], titles: dict[int, CatalogTitle]):
     inventory = supplementary_inventory(videos, titles_by_id=titles, collection_scope=True)
     by_title = defaultdict(lambda: defaultdict(list))
+    undetermined = defaultdict(set)
+    numbered_types = set()
     for partition in inventory.partitions:
         kind = partition.identity.supplementary_type
         if kind != "film" and kind not in SUPPLEMENTARY_TYPES:
             continue
-        if partition.requires_review and len({video.catalog_title_id for video in partition.videos}) > 1:
-            continue
-        if lanes := _complete_lanes(partition.videos):
+        title_ids = {video.catalog_title_id for video in partition.videos}
+        numbered_types.update((title_id, kind) for title_id in title_ids)
+        if partition.requires_review and len(title_ids) > 1:
+            for title_id in title_ids:
+                undetermined[title_id].add(kind)
+        elif lanes := _complete_lanes(partition.videos):
             # A resolved namespace may span containers. All members contribute
             # to the same collection row, so emit the logical item once.
             by_title[partition.videos[0].catalog_title_id][kind].append(lanes)
+        else:
+            undetermined[partition.videos[0].catalog_title_id].add(kind)
     unnumbered = defaultdict(list)
     for group in inventory.unnumbered_identity_groups:
         kind = effective_video_content_type(group[0])
         if kind == "film" or kind in SUPPLEMENTARY_TYPES:
             unnumbered[group[0].catalog_title_id, kind].append(group)
     for (title_id, kind), groups in unnumbered.items():
-        if len(groups) > 1 and any(variant_group_id(video) for group in groups for video in group):
-            # Without an ordinal these groups may be alternative versions of
-            # the same item. The catalogue cannot establish a distinct count.
-            continue
-        for group in groups:
-            if lanes := _complete_lanes(group):
-                by_title[title_id][kind].append(lanes)
-    return by_title
+        # A single group can be a whole item or complete Media Parts. Multiple
+        # groups need explicit identities, including alongside numbered items.
+        if (
+            len(groups) == 1
+            and (title_id, kind) not in numbered_types
+            and (lanes := _complete_lanes(groups[0]))
+        ):
+            by_title[title_id][kind].append(lanes)
+        else:
+            undetermined[title_id].add(kind)
+    return by_title, undetermined
 
 
 def _episodes_without_completeness(title: CatalogTitle, videos: list[Video]) -> list[Lanes]:
@@ -149,7 +159,7 @@ def _catalog_rows(session: Session, preference: str):
     videos_by_title = defaultdict(list)
     for video in videos:
         videos_by_title[video.catalog_title_id].append(video)
-    supplementary = _supplementary_items(videos, titles)
+    supplementary, undetermined = _supplementary_items(videos, titles)
 
     groups = [
         (catalog_collection_display_title(collection, preference), collection.titles)
@@ -159,13 +169,17 @@ def _catalog_rows(session: Session, preference: str):
     ]
     for name, members in sorted(groups, key=lambda group: natural_sort_key(group[0])):
         season_numbers = set()
-        explicit_seasons = part_count = 0
+        unnumbered_seasons = []
+        part_count = 0
         episodes, films, extras = [], [], []
+        undetermined_types = set()
         for title in members:
             part_type = title.effective_part_type
-            if part_type in SEASON_TYPES and (title.effective_season_number or 0) > 0:
-                season_numbers.add(title.effective_season_number)
-            explicit_seasons += part_type == "season"
+            if part_type in MAIN_CONTENT_PART_TYPES:
+                if (season_number := title.effective_season_number) is not None and season_number > 0:
+                    season_numbers.add(season_number)
+                else:
+                    unnumbered_seasons.append(part_type)
             part_count += part_type in PART_TYPES or (
                 part_type == "season" and title.effective_part_number is not None
             )
@@ -179,12 +193,17 @@ def _catalog_rows(session: Session, preference: str):
                 episodes.extend(_episodes_without_completeness(title, videos_by_title[title.id]))
             for kind, items in supplementary[title.id].items():
                 (films if kind == "film" else extras).extend(items)
+            undetermined_types.update(undetermined[title.id])
 
-        season_count = len(season_numbers) or int(explicit_seasons == 1)
+        season_count: int | None = len(season_numbers)
+        if unnumbered_seasons:
+            season_count = 1 if unnumbered_seasons == ["season"] and not season_numbers else None
+        film_count = None if "film" in undetermined_types else len(films)
+        extra_count = None if SUPPLEMENTARY_TYPES & undetermined_types else len(extras)
+        coverage = ("", "", "") if undetermined_types else _coverage(episodes + films + extras, videos_by_id)
         safe_name = "'" + name if UNSAFE_CELL.match(name) else name
         yield (
-            safe_name, season_count, part_count, len(episodes), len(films), len(extras),
-            *_coverage(episodes + films + extras, videos_by_id),
+            safe_name, season_count, part_count, len(episodes), film_count, extra_count, *coverage,
         )
 
 

@@ -229,14 +229,15 @@ se celý uložený katalog v aktuální jazykové volbě názvů. Soubor
   evidované logické části. Dva Cour stejné sezóny dávají jednu sezónu a dvě části.
 - **Epizody**, **Filmy** a **Doplňky** počítají dostupný logický obsah.
   Doplňky zahrnují OVA, Special a Bonus. Varianty, potvrzené kopie a segmenty
-  jednoho Media Part videa počet nenavyšují.
+  jednoho Media Part videa počet nenavyšují. Prázdná buňka v počtu sezón,
+  filmů nebo doplňků značí neurčitelný počet. Nula značí absenci položek.
 - Procenta mají společný základ dostupných položek vhodných pro titulky.
   Technické materiály jako OP, ED a CM jsou mimo tento základ. **CZ/SK titulky**
   zahrnují interní a kompatibilní externí stopy. **CZ/SK hardsub** používá
   uložené příznaky podle Media Checku. Každý druh pokrytí vyžaduje všechny
   potřebné segmenty alespoň jedné varianty. **CZ/SK celkem** počítá položku jednou,
-  pokud má úplné pokrytí titulky nebo hardsubem. Při prázdném základu jsou
-  procenta prázdná.
+  pokud má úplné pokrytí titulky nebo hardsubem. Při nulovém nebo neurčitelném
+  základu jsou všechna tři procenta prázdná.
 
 ## Chování skenu
 

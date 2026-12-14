@@ -4,6 +4,7 @@ from datetime import date
 from io import StringIO
 import re
 
+import pytest
 from sqlalchemy import event
 
 from app.completeness import completeness_inventory
@@ -234,6 +235,99 @@ def test_standalone_title_and_zero_denominator_do_not_create_fictional_anime(doc
     assert rows == [
         dict(zip(COLUMNS, ("Samostatné anime", "1", "0", "1", "0", "0", "100,0", "0,0", "100,0"))),
         dict(zip(COLUMNS, ("Technické", "0", "0", "0", "0", "0", "", "", ""))),
+    ]
+
+
+def test_film_with_two_variants_of_one_confirmed_identity_counts_once(docket):
+    _, client, sessions = docket
+    with sessions.begin() as session:
+        film = make_title(session, name="Film", kind="film", season=None, confirmed=False)
+        archived = add_video(
+            film, "Archive.mkv", content_type_manual="film", episode_number_manual_override=1,
+            video_variant_group=VideoVariantGroup(catalog_title=film, manual_label="Archive"),
+        )
+        translated = add_tracks(add_video(
+            film, "Release.mkv", content_type_manual="film", episode_number_manual_override=1,
+            video_variant_group=VideoVariantGroup(catalog_title=film, manual_label="Release"),
+        ), "cs")
+        copy = add_video(
+            film, "Copy.mkv", content_type_manual="film", episode_number_manual_override=1,
+            duplicate_of=archived,
+        )
+        session.add_all([archived, translated, copy])
+
+    assert download(client) == [
+        dict(zip(COLUMNS, ("Film", "0", "0", "0", "1", "0", "100,0", "0,0", "100,0"))),
+    ]
+
+
+@pytest.mark.parametrize(("kind", "film_count", "extra_count"), [
+    ("film", "", "1"),
+    ("ova", "1", ""),
+])
+def test_ambiguous_variants_leave_count_and_coverage_blank(docket, kind, film_count, extra_count):
+    _, client, sessions = docket
+    with sessions.begin() as session:
+        season = make_title(session, expected=1)
+        session.add(add_tracks(add_video(season, "E01.mkv", 1), "sk"))
+        ambiguous = make_title(session, name="Ambiguous", collection=season.collection,
+                               kind=kind, season=None, confirmed=False)
+        for label in ("Archive", "Release"):
+            session.add(add_video(
+                ambiguous, f"{label}.mkv", content_type_manual=kind,
+                video_variant_group=VideoVariantGroup(catalog_title=ambiguous, manual_label=label),
+            ))
+        other_kind = "ova" if kind == "film" else "film"
+        known = make_title(session, name="Known", collection=season.collection,
+                           kind=other_kind, season=None, confirmed=False)
+        session.add(add_tracks(add_video(known, "Known.mkv", content_type_manual=other_kind), "cs"))
+
+    assert download(client) == [
+        dict(zip(COLUMNS, ("Synthetic Romaji", "1", "0", "1", film_count, extra_count, "", "", ""))),
+    ]
+
+
+@pytest.mark.parametrize(("effective_numbers", "season_count"), [
+    ((None,), "1"),
+    ((None, None), ""),
+    ((1, None), ""),
+])
+def test_season_counts_follow_effective_numbering(docket, effective_numbers, season_count):
+    _, client, sessions = docket
+    with sessions.begin() as session:
+        first = make_title(session, name="Seasons", season=9, confirmed=False)
+        for index, number in enumerate(effective_numbers):
+            title = first if index == 0 else make_title(
+                session, name="Sibling", season=10, collection=first.collection, confirmed=False,
+            )
+            activate_manual_hierarchy_snapshot(
+                title, part_type="season", season_number=number, part_number=None,
+                season_label=None, sort_order=None, verified_at=NOW,
+            )
+        session.add(add_tracks(add_video(first, "E01.mkv", 1), "cs"))
+
+    assert download(client) == [
+        dict(zip(COLUMNS, ("Seasons", season_count, "0", "1", "0", "0", "100,0", "0,0", "100,0"))),
+    ]
+
+
+def test_generic_title_marks_season_count_unknown_with_or_without_numbered_season(docket):
+    _, client, sessions = docket
+    with sessions.begin() as session:
+        generic = CatalogTitle(
+            local_title="Generic", normalized_local_title="generic",
+            relative_root_path="Anime/Generic", part_type="title",
+        )
+        session.add_all([generic, add_tracks(add_video(generic, "E01.mkv", 1), "cs")])
+
+        season = make_title(session, name="Mixed", season=1, expected=1)
+        session.add(add_tracks(add_video(season, "E01.mkv", 1), "cs"))
+        make_title(session, name="Fallback", collection=season.collection,
+                   kind="title", season=None, confirmed=False)
+
+    assert download(client) == [
+        dict(zip(COLUMNS, ("Generic", "", "0", "1", "0", "0", "100,0", "0,0", "100,0"))),
+        dict(zip(COLUMNS, ("Mixed Romaji", "", "0", "1", "0", "0", "100,0", "0,0", "100,0"))),
     ]
 
 

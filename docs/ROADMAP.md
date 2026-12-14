@@ -580,8 +580,11 @@ evidovaná pro export. Online ověření nových pokračování zůstává ve V7
 ### V6.5-E – CSV export katalogu
 
 První implementace rozepisovala jednotlivé logické části. Před produkčním
-nasazením byl požadavek upřesněn na souhrn po anime. Souhrnná revize je
-implementovaná ve vývojovém checkoutu a čeká na nezávislou validaci.
+nasazením byl požadavek upřesněn na souhrn po anime. Souhrnný export je
+implementovaný, nezávisle validovaný a commitnutý na GitHubu (`bc13f13`).
+Navazující oprava odlišuje neurčitelný počet (prázdná buňka) od skutečné
+nuly. Po cílené nezávislé revalidaci je dokončená na GitHubu a připravená
+k produkčnímu nasazení, které zatím neproběhlo.
 
 Jeden read-only export **Exportovat katalog do CSV** z uložené SQLite.
 Jeden řádek na kolekci, samostatný evidovaný titul má vlastní řádek.
