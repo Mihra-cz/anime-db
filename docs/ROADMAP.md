@@ -26,7 +26,7 @@ Průběžné test counts, session logy a jednotlivé commity sem nepatří.
 | V4 | Hotovo | Použitelné webové rozhraní |
 | V5 | Hotovo | Stabilní hierarchie, metadata a číslování včetně navazující stabilizace |
 | V6 | Produkčně uzavřeno 22. 11. 2026 | Jednorázová reorganizace existující knihovny, včetně backendu, frontendu a technického ověření výsledku |
-| V6.5 | A, C, D, F a H dokončeny a nasazeny (H uzavřena 13. 12. 2026). Následuje E, krátké předimportní posouzení a B; samostatné G zrušeno. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
+| V6.5 | A, C, D, E, F a H dokončeny a nasazeny (E uzavřena 14. 12. 2026). Následuje krátké předimportní posouzení a B; samostatné G zrušeno. | Údržba závislostí, jednodušší webové UX, výkon, Completeness UI, CSV a postupný SHA-256 katalog |
 | V7 | Plánováno | Ručně spuštěný scan Anime/IMPORT, rozpracované dávky, Review a explicitní dokončení importu |
 | V7.5 | Plánováno | Release Tracking a pokročilé sledování pokračování |
 | V8 | Neschváleno | Historický námět automatického sledování NASu |
@@ -579,20 +579,30 @@ evidovaná pro export. Online ověření nových pokračování zůstává ve V7
 
 ### V6.5-E – CSV export katalogu
 
+**V6.5-E = COMPLETED — implementováno a produkčně nasazeno 14. 12. 2026.**
 První implementace rozepisovala jednotlivé logické části. Před produkčním
-nasazením byl požadavek upřesněn na souhrn po anime. Souhrnný export je
-implementovaný, nezávisle validovaný a commitnutý na GitHubu (`bc13f13`).
-Navazující oprava odlišuje neurčitelný počet (prázdná buňka) od skutečné
-nuly. Po cílené nezávislé revalidaci je dokončená na GitHubu a připravená
-k produkčnímu nasazení, které zatím neproběhlo.
+nasazením byl požadavek upřesněn na souhrn po anime. Souhrnný export
+(`bc13f13`) prošel nezávislou validací. Cílená oprava odlišila neurčitelný
+počet (prázdná buňka) od skutečné nuly a po nezávislé revalidaci vznikl
+finální commit
+[6a9cfd2](https://github.com/Mihra-cz/anime-db/commit/6a9cfd23d31a10e2bfb4be458c493d39667b49b5).
+Produkční nasazení 14. 12. 2026 prošlo (PASS):
+export vrátil 164 řádků pro 164 kolekcí a GET nezměnil SQLite.
+[Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-e--14-12-2026)
 
 Jeden read-only export **Exportovat katalog do CSV** z uložené SQLite.
 Jeden řádek na kolekci, samostatný evidovaný titul má vlastní řádek.
 Název používá webovou volbu Romaji/English. Export počítá evidované sezóny
 a Part/Cour a dostupné logické epizody, filmy a doplňky. Tři procentní sloupce ukazují
 pokrytí CZ/SK titulky, hardsubem a jejich sjednocení. Technické materiály jsou
-mimo základ procent. CSV pro Excel a LibreOffice používá UTF‑8 s BOM,
+mimo základ procent. Prázdná buňka v počtu značí neurčitelný počet,
+nula skutečnou absenci. CSV pro Excel a LibreOffice používá UTF‑8 s BOM,
 středník a desetinnou čárku.
+
+**Známá neblokující omezení.** Bez explicitní vazby duplicity mohou dva
+oddělené katalogové záznamy představovat tentýž film. Samostatný titul se
+stejným názvem jako kolekce může vytvořit dva stejně pojmenované řádky.
+Import ověřil LibreOffice Calc; Excel nebyl přímo testován.
 
 ### V6.5-F – Postupný SHA-256 katalog
 
@@ -631,10 +641,10 @@ pokrytého chování a rozsah určit podle existujících testů.
 
 **V6.5-H je dokončena v rozsahu schválených úkolů – 13. 12. 2026.**
 Servisní stránka, H1, H2, H2-PERF a H3-FIX jsou implementovány, nezávisle
-validovány a nasazeny. Produkce běží na
+validovány a nasazeny. Uzavíracím releasem H byl
 [716a308](https://github.com/Mihra-cz/anime-db/commit/716a308c50c90f449ed498251e5145ac5a699008).
 Vědomě odložené položky níže zůstávají evidované.
-[Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
+[Produkční checkpoint H](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
 
 **Servisní stránka – nasazena 12. 12. 2026.** Nový stav údržby umožňuje
 rozlišit plánovanou údržbu, potvrzenou nedostupnost aplikace a stav s neznámou
@@ -714,18 +724,19 @@ workflow a budoucí úplnost knihovny mají oddělený význam.
 
 ### Pořadí navazující práce
 
-V6.5-H je uzavřená a samostatná etapa G zrušena (13. 12. 2026). Pořadí:
+V6.5-H je uzavřená a samostatná etapa G zrušena (13. 12. 2026).
+V6.5-E je uzavřená a nasazená (14. 12. 2026). Pořadí:
 
-1. **V6.5-E** – CSV export katalogu.
-2. **Krátké předimportní technické posouzení** existujících komponent,
+1. **Krátké předimportní technické posouzení** existujících komponent,
    zejména P2C, canonical routingu, scanneru, plánování a fyzických operací.
-3. **V6.5-B** – zjednodušení existujícího webového ovládání V6 a příprava
-   znovupoužitelných částí pro V7.
-4. **Dokumentační uzavření V6.5.**
-5. **Zahájení V7** – ruční import.
+2. **V6.5-B** – skutečné zjednodušení existujícího webového ovládání V6;
+   znovupoužitelné části pro V7 jsou vedlejším přínosem, nikoli náhradou.
+3. **Dokumentační uzavření V6.5.**
+4. **Zahájení V7** – ručně schvalovaný import.
 
-Další velký projekt přípravy importu nevzniká. V7.5 řeší nová pokračování
-a Release Tracking.
+Předimportní posouzení nepřeroste v nový velký vývojový projekt. V7.5 řeší
+nová pokračování a Release Tracking. Celkový grafický redesign webu zůstává
+až po funkčním importu V7.
 
 ## V7 – Bezpečný import a deduplikace
 

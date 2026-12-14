@@ -4,15 +4,43 @@ Tento dokument předává aktuální práci ve V6.5 a zachovává kontext uzavř
 [ROADMAP](ROADMAP.md), [PROJECT_STATUS](PROJECT_STATUS.md) a živý stav
 [GitHub main](https://github.com/Mihra-cz/anime-db/tree/main).
 
-## Aktuální předání — 13. 12. 2026
+## Aktuální předání — 14. 12. 2026
 
-**V6.5-H je uzavřená.** Nexus běží na
+**V6.5-E je uzavřená.** Nexus běží na
+`6a9cfd23d31a10e2bfb4be458c493d39667b49b5` s image `anime-db:v6-6a9cfd2`
+(linux/arm64) a Approved V2 `generation-2cc4f7f61f08600268404f0e`. Nasazení
+14. 12. 2026 prošlo (PASS) s odstávkou 112 s a bez rollbacku. Schema v9,
+integrita OK, 0 porušení FK, bez migrace; živá SQLite měla před změnou, po ní
+i po CSV GET stejný SHA-256. Guard NORMAL, NAS CIFS RO, RW mount odpojený,
+koordinátor neaktivní. SHA katalog 5 737 / 5 737, hash worker i timer
+neaktivní, timer `disabled`. `/health`, `/`, `/completeness`
+a `/catalog/export.csv` vrací HTTP 200 a NexusSTAT hlásí `ANIMEDB OK`.
+[Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-e--14-12-2026)
+
+**CSV export katalogu je v produkci.** Tlačítko **Exportovat katalog do CSV**
+stáhne jeden řádek na anime kolekci s devíti schválenými sloupci. Produkční
+soubor má 164 řádků pro 164 kolekcí. Prázdná buňka v počtu značí neurčitelný
+počet, nula skutečnou absenci; v produkci žádná prázdná buňka není. Řádek
+CSV sčítá celou kolekci, Completeness eviduje jednotlivé části (211), takže
+HERO zůstává v Completeness 13/13 Kompletní.
+
+**Předchozí release pro návrat** je `716a308` s image `anime-db:v6-716a308`.
+Obě verze používají schema v9 a podporují tabulku H2.
+[Aktualizace release](../deploy/nexus/docs/RELEASE_UPDATE.md)
+
+Další práce: krátké předimportní technické posouzení → skutečné zjednodušení
+ovládání B → dokumentační uzavření V6.5 → zahájení V7.
+[Oficiální pořadí](ROADMAP.md#pořadí-navazující-práce)
+
+## Předání po H3-FIX — historický stav k 13. 12. 2026
+
+**V6.5-H je uzavřená.** Nexus běžel na
 `716a308c50c90f449ed498251e5145ac5a699008` s image `anime-db:v6-716a308`
 a Approved V2 `generation-63daf7224f8d475c0b8a4e0a`. Schema v9, integrita OK,
 0 porušení FK, SQLite beze změny a bez migrace. Guard NORMAL, NAS CIFS RO,
 RW mount odpojený, koordinátor neaktivní. SHA katalog 5 737 / 5 737, hash
 worker i timer neaktivní, timer `disabled`. `/`, `/health` a `/completeness`
-vrací HTTP 200 a NexusSTAT hlásí `ANIMEDB OK`.
+vracely HTTP 200 a NexusSTAT hlásil `ANIMEDB OK`.
 [Produkční checkpoint](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
 
 **H1, H2, H2-PERF a H3-FIX jsou dokončené a nasazené.**
@@ -124,7 +152,7 @@ ověření datových případů H, CSV export E, zbývající H, B/G a příprav
 
 **V6 PRODUCTION CLOSED — 22. 11. 2026.**
 Tato sekce je datovaný stav k uzavření V6; současný release uvádí
-[aktuální předání](#aktuální-předání--13-12-2026).
+[aktuální předání](#aktuální-předání--14-12-2026).
 [Produkční closure](V6_PRODUCTION_CLOSURE_2026-11-22.md) obsahuje naměřené
 výsledky a odkazy na finální evidenci. Reorganizace začala s produkčním
 `3077abc6cd3069a7f790cd59d2614da377789c61` a skončila s guardem NORMAL
@@ -267,9 +295,10 @@ stručné úplné předání.
 ## 5. Navazující práce V6.5
 
 Stavy etap a pořadí práce udržuje [ROADMAP](ROADMAP.md#v65--údržba-ux-výkon-a-práce-s-katalogem).
-V6.5-H je uzavřená (H1, H2, H2-PERF, H3-FIX) a samostatná etapa G zrušena.
-Pořadí: CSV export E → krátké předimportní technické posouzení existujících
-komponent (P2C, canonical routing, scanner, plánování a fyzické operace) →
+V6.5-H je uzavřená (H1, H2, H2-PERF, H3-FIX), samostatná etapa G zrušena
+a V6.5-E (CSV export) je uzavřená a nasazená 14. 12. 2026.
+Pořadí: krátké předimportní technické posouzení existujících komponent
+(P2C, canonical routing, scanner, plánování a fyzické operace) → skutečné
 zjednodušení ovládání B → dokumentační uzavření V6.5 → zahájení V7. Další
 velký projekt přípravy importu nevzniká.
 [Vyhodnocené historické nálezy](PROJECT_STATUS.md#nexus-po-v65-h3-fix--13-12-2026)
@@ -333,10 +362,12 @@ Před návrhem ověř aktuální SHA živého GitHub main
 (https://github.com/Mihra-cz/anime-db/commits/main/) a přečti ROADMAP,
 její skutečný backlog V6.5, PROJECT_STATUS a datovaný closure report.
 
-Výchozí produkční stav k 13. 12. 2026 je commit
-716a308c50c90f449ed498251e5145ac5a699008, image anime-db:v6-716a308
-a Approved V2 generation-63daf7224f8d475c0b8a4e0a.
-V6.5-A, C, D, F a H jsou dokončené a nasazené; samostatné G je zrušené.
+Výchozí produkční stav k 14. 12. 2026 je commit
+6a9cfd23d31a10e2bfb4be458c493d39667b49b5, image anime-db:v6-6a9cfd2
+a Approved V2 generation-2cc4f7f61f08600268404f0e.
+V6.5-A, C, D, E, F a H jsou dokončené a nasazené; samostatné G je zrušené.
+CSV export katalogu (V6.5-E) má jeden řádek na anime kolekci; prázdná buňka
+v počtu značí neurčitelný počet, nula skutečnou absenci.
 SHA katalog je úplný a hash timer je disabled/inactive. Completeness má
 6 nekompletních částí a 24 chybějících standardních epizod; homepage
 i /completeness používají stejné souhrny. H2 ukládá ruční autoritu úplnosti
@@ -355,9 +386,10 @@ Codex také provádí schválené provozní kroky.
 Každý prompt pro agenta napiš celý do kódového bloku, s označením
 PŘEDAT: CODEX nebo PŘEDAT: CLAUDE. Každá úprava znamená celý nový prompt.
 
-Další práce je V6.5-E – CSV export katalogu podle ROADMAP. Potom krátké
-předimportní technické posouzení, zjednodušení ovládání B podle závazného
-směru v ROADMAP, dokumentační uzavření V6.5 a zahájení V7. Chraň produkční
+Další práce je krátké předimportní technické posouzení existujících
+komponent podle ROADMAP, které nepřeroste v nový velký projekt. Potom
+skutečné zjednodušení ovládání B podle závazného směru v ROADMAP,
+dokumentační uzavření V6.5 a zahájení V7. Chraň produkční
 SQLite, média, schválenou evidenci a NexusSTAT. Produkční reorganizace V6
 je uzavřená.
 ```

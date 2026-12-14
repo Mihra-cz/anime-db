@@ -59,10 +59,47 @@ vrátila k RO přístupu na NAS. Výsledky reorganizace a tehdejší release
 `e8b0a9b` s webovým hotfixem dokládá
 [produkční uzavření V6](V6_PRODUCTION_CLOSURE_2026-11-22.md).
 
+### Nexus po V6.5-E — 14. 12. 2026
+
+Stav podle produkčního reportu k nasazení CSV exportu (PASS). Tímto releasem
+je V6.5-E uzavřená.
+
+| Oblast | Ověřený stav |
+| --- | --- |
+| Release | Commit [6a9cfd23d31a10e2bfb4be458c493d39667b49b5](https://github.com/Mihra-cz/anime-db/commit/6a9cfd23d31a10e2bfb4be458c493d39667b49b5), image `anime-db:v6-6a9cfd2` (`sha256:877b191fc862b5e992a6147a7a876c270c31511e86d1e1da9cc2143e90281afa`), linux/arm64, UID/GID 1000:1000. Approved V2 `generation-2cc4f7f61f08600268404f0e` s manifestem `8c35dbfb075437d18b5c38c9852e62f9cac16798a878f5b98321f8c4ab019fff`. Odstávka do dostupného `/health` 112 s. Rollback nebyl potřeba. |
+| Předchozí release | Commit [716a308c50c90f449ed498251e5145ac5a699008](https://github.com/Mihra-cz/anime-db/commit/716a308c50c90f449ed498251e5145ac5a699008), image `anime-db:v6-716a308`. Obě verze používají schema v9. |
+| SQLite | Schema v9, `integrity_check` ok, `foreign_key_check` 0 záznamů. D2 0 záznamů, H2 1 aktivní rozhodnutí. Žádná migrace ani zápis uživatelských dat: živá SQLite měla před změnou, po ní i po CSV GET stejný SHA-256 `156598c189e1c0ae3deea85fc0cf61232961d10d6631fac260f6d7811710542e`. Záloha před změnou `/srv/nexus/appdata/anime-db/backups/pre-change/anime-pre-v65-e-6a9cfd2-20261214T204725Z.db` (14. 12. 2026 21:47:25 CET, 9 441 280 B, SHA-256 `ade3f90849be2cf51752b4278ec8b26060f85aeaeda8b4f9d08b5061a8bbd8a5`). |
+| Provoz | Guard NORMAL, NAS CIFS read-only, RW mount knihovny odpojený, koordinátor neaktivní. App i edge běží, restart count 0. Nová image reference je v `app`, `hash-catalog` i v root konfiguraci koordinátoru. |
+| SHA-256 | Katalog 5 737 / 5 737. Hash worker neaktivní, timer `disabled/inactive`. |
+| Web a monitoring | `/health`, `/`, `/completeness` a `/catalog/export.csv` vrátily HTTP 200. NexusSTAT hlásí `ANIMEDB OK` (21:52:54 CET). |
+| Completeness | 211 částí: 205 kompletních, 6 nekompletních, 0 k ověření, 24 chybějících standardních epizod. HERO zůstává 13/13 Kompletní (12 standardních epizod a 1 ručně potvrzený Special). |
+
+**Produkční CSV export.** Tlačítko **Exportovat katalog do CSV** volá
+`GET /catalog/export.csv` a stáhne přílohu `AnimeDB-2026-12-14.csv` v UTF-8
+s BOM, se středníkem, správným quotingem a přesně devíti schválenými
+hlavičkami. Soubor má 164 datových řádků, což odpovídá 164 CatalogCollection
+v SQLite (0 samostatných CatalogTitle). Žádný řádek nemá prázdné Sezóny,
+Filmy, Doplňky ani procenta. Počty jsou nezáporná celá čísla, procenta
+0,0–100,0 s jedním desetinným místem a desetinnou čárkou. CZ/SK celkem je
+u každého řádku alespoň tak velké jako titulky i hardsub. Export neobsahuje
+technické DB identifikátory ani NAS cesty, vzniká v paměti a nevytváří soubor
+na NAS ani v adresáři databáze.
+
+**Jednotky souhrnu.** CSV má jeden řádek na anime kolekci (164), Completeness
+eviduje jednotlivé části (211). U kolekce High School DxD export sčítá celou
+kolekci (48 standardních epizod), zatímco H2 údaj 13/13 platí jen pro část
+HERO. Jedno číslo nenahrazuje druhé.
+
+**Známá neblokující omezení.** Bez explicitní vazby duplicity mohou dva
+oddělené katalogové záznamy představovat tentýž film. Samostatný titul se
+stejným názvem jako kolekce může vytvořit dva stejně pojmenované řádky.
+Import ověřil LibreOffice Calc; Excel nebyl přímo testován.
+
 ### Nexus po V6.5-H3-FIX — 13. 12. 2026
 
-Stav podle produkčního reportu k nasazení H3-FIX (PASS). Tímto releasem
-je V6.5-H uzavřená. Téhož dne předcházelo nasazení H1 (`2ba4fd4`).
+Historický stav podle produkčního reportu k nasazení H3-FIX (PASS). Tímto
+releasem byla V6.5-H uzavřená. Téhož dne předcházelo nasazení H1 (`2ba4fd4`).
+Aktuální release uvádí [checkpoint V6.5-E](#nexus-po-v65-e--14-12-2026).
 
 | Oblast | Ověřený stav |
 | --- | --- |
@@ -117,7 +154,7 @@ vysvětlila rozdíl celkem 9 chybějícími doplňky mimo povinné sledování.
 
 Historický stav podle produkčního reportu k nasazení H2-PERF. H2 bylo nasazeno
 téhož dne jako release `bddd37d` a H2-PERF jej nahradilo bez migrace databáze.
-Aktuální release uvádí [checkpoint H3-FIX](#nexus-po-v65-h3-fix--13-12-2026).
+Aktuální release uvádí [checkpoint V6.5-E](#nexus-po-v65-e--14-12-2026).
 
 | Oblast | Ověřený stav |
 | --- | --- |
@@ -158,7 +195,7 @@ Produkční ARM64 POST měřen nebyl.
 
 Historický stav podle závěrečného produkčního reportu k nasazení F4
 a servisní stránky. Aktuální release uvádí
-[checkpoint H3-FIX](#nexus-po-v65-h3-fix--13-12-2026).
+[checkpoint V6.5-E](#nexus-po-v65-e--14-12-2026).
 
 | Oblast | Ověřený stav |
 | --- | --- |
