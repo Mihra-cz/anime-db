@@ -579,16 +579,17 @@ evidovaná pro export. Online ověření nových pokračování zůstává ve V7
 
 ### V6.5-E – CSV export katalogu
 
-**Plánováno.** Jeden read-only export „Exportovat katalog do CSV“ z lokální SQLite.
-Jeden řádek na logickou Season/Part, Film, OVA, Specials nebo samostatnou
-skupinu bonusů. Uvést anime a název podle volby Romaji/EN, typ, Season/Part,
-dostupný a známý očekávaný počet logických epizod, počet bonusů, stav
-externích CZ/SK titulků a pokrytí, skutečné interní subtitle languages,
-hardsub a stav completeness. Stavy **Mám / Sháním / Neexistují** v osách titulků popisují pouze
-externí titulky. Pracovní stavy Completeness mají vlastní význam. Varianty se znovu nezapočítávají. UTF-8 pro Excel a
-LibreOffice, bez interních NAS cest a technických DB identifikátorů.
-Export může evidovat existující OVA a bonusy, ale nevydává je za povinně
-chybějící obsah ([schválený rozsah Completeness](#schválený-směr--completeness-v65--release-tracking-v75)).
+První implementace rozepisovala jednotlivé logické části. Před produkčním
+nasazením byl požadavek upřesněn na souhrn po anime. Souhrnná revize je
+implementovaná ve vývojovém checkoutu a čeká na nezávislou validaci.
+
+Jeden read-only export **Exportovat katalog do CSV** z uložené SQLite.
+Jeden řádek na kolekci, samostatný evidovaný titul má vlastní řádek.
+Název používá webovou volbu Romaji/English. Export počítá evidované sezóny
+a Part/Cour a dostupné logické epizody, filmy a doplňky. Tři procentní sloupce ukazují
+pokrytí CZ/SK titulky, hardsubem a jejich sjednocení. Technické materiály jsou
+mimo základ procent. CSV pro Excel a LibreOffice používá UTF‑8 s BOM,
+středník a desetinnou čárku.
 
 ### V6.5-F – Postupný SHA-256 katalog
 

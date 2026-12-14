@@ -222,25 +222,21 @@ Přehled Completeness (V6.5) je nasazený na Nexusu.
 
 V přehledu **Katalog kolekcí** vyberte **Exportovat katalog do CSV**. Stáhne
 se celý uložený katalog v aktuální jazykové volbě názvů. Soubor
-`AnimeDB-RRRR-MM-DD.csv` používá UTF‑8 s BOM a středník pro Excel a
-LibreOffice Calc.
+`AnimeDB-RRRR-MM-DD.csv` používá UTF‑8 s BOM, středník a desetinnou čárku.
 
-- Každá evidovaná část má vlastní řádek. Počty vycházejí z logických identit.
-  Varianty, úplné sady Media Parts a potvrzené kopie počet nenavyšují.
-  Sloupce pro filmy a doplňky uvádějí dostupný obsah a jeho typy.
-- Očekávaný počet a doložené mezery přebírá export z Completeness. Prázdná
-  hodnota značí neurčený rozsah, mezery nebo nepoužitelný údaj. Ruční
-  úplnost a potvrzené doplňkové pokrytí H2 mají vlastní sloupce.
-  Samostatné OVA, Special, Bonus a ostatní doplňky mají stav **Nehodnotí se**.
-- Pokrytí externí češtinou a slovenštinou vyžaduje kompatibilní titulek pro
-  všechny segmenty alespoň jedné varianty položky. Potvrzené a automatické
-  pokrytí, kandidáti a nekompatibilní páry jsou rozlišené. Ruční **Sháním**
-  a **Neexistují** zůstávají společné pro CZ/SK. Interní jazyky a hardsub
-  mají vlastní sloupce. Nepřiřazené titulky mají souhrnný řádek podle jazyka
-  a stavu z Kontroly médií.
-- Historie D2 a H2 uvádí neúčinná rozhodnutí pouze u stávajícího dohledatelného
-  vlastníka. V exportu jsou uživatelské souhrny bez technických identifikátorů,
-  cest a snapshotů.
+- Každá kolekce anime má jeden řádek. Evidovaný titul bez kolekce má vlastní
+  řádek. **Sezóny** počítají evidované sezóny a **Části / Cour** jejich
+  evidované logické části. Dva Cour stejné sezóny dávají jednu sezónu a dvě části.
+- **Epizody**, **Filmy** a **Doplňky** počítají dostupný logický obsah.
+  Doplňky zahrnují OVA, Special a Bonus. Varianty, potvrzené kopie a segmenty
+  jednoho Media Part videa počet nenavyšují.
+- Procenta mají společný základ dostupných položek vhodných pro titulky.
+  Technické materiály jako OP, ED a CM jsou mimo tento základ. **CZ/SK titulky**
+  zahrnují interní a kompatibilní externí stopy. **CZ/SK hardsub** používá
+  uložené příznaky podle Media Checku. Každý druh pokrytí vyžaduje všechny
+  potřebné segmenty alespoň jedné varianty. **CZ/SK celkem** počítá položku jednou,
+  pokud má úplné pokrytí titulky nebo hardsubem. Při prázdném základu jsou
+  procenta prázdná.
 
 ## Chování skenu
 
